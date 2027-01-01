@@ -17,3 +17,8 @@ Unmodified models/silero_vad.onnx.gz from the tinyasr revision above.
 Reference for tab audio routing: Chrome Extensions Samples by Google LLC,
 Apache License 2.0, https://github.com/GoogleChrome/chrome-extensions-samples/tree/main/functional-samples/sample.tabcapture-recorder
 No recorder or media export code is used.
+
+media-lib.js: Mediabunny 1.66.8 by Vanilagy and contributors (MPL-2.0,
+MEDIA-LICENSE.txt). Unmodified source available from
+https://registry.npmjs.org/mediabunny/-/mediabunny-1.66.8.tgz
+Bundled and minified with vendor.mjs and the repository lockfile.

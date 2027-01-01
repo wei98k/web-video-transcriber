@@ -16,7 +16,10 @@ export function group(words, base) {
   for (const w of words) {
     if (!w.text.trim()) continue
     let r = rows.at(-1)
-    if (!r || w.start+base-r.start >= 6 || /[。！？.!?]$/.test(r.text)) {
+    const span=r?w.start+base-r.start:0
+    const pause=r?w.start+base-r.end:0
+    if (!r || pause>=.75 || span>=12 ||
+        (span>=2 && (pause>=.38 || /[。！？.!?]$/.test(r.text)))) {
       r = {start:base+w.start,text:''}
       rows.push(r)
     }

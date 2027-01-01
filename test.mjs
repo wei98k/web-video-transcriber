@@ -3,6 +3,26 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import {clock,format,group} from './extension/core.js'
+import {allowed,protectedBox} from './extension/media.js'
+import './extension/signal.js'
+
+test('strict media origins and paths',()=>{
+  assert(allowed('https://a.bilivideo.com/123-1.m4s?x=1','bili'))
+  assert(allowed('https://a.b.douyinvod.com/video/a','douyin'))
+  for(const url of ['https://a.bilivideo.com.evil.org/x.m4s','http://a.bilivideo.com/x.m4s',
+    'https://user@a.bilivideo.com/x.m4s','https://a.bilivideo.com:8443/x.m4s',
+    'https://a.bilivideo.com/x.m4s#test','https://a.bilivideo.com/info',
+    'https://a.douyinvod.com/video/a','blob:https://a.bilivideo.com/x.m4s',null,{}])
+    assert(!allowed(url,'bili'))
+  assert(!allowed('https://a.douyinvod.com/user/1','douyin'))
+  assert(protectedBox(Uint8Array.from([0,0,0,32,112,115,115,104])))
+})
+test('phase cancellation and short pauses',()=>{
+  const a=new Float32Array([.1,-.1]),b=a.map(n=>-n)
+  assert.deepEqual(speechChannel({numberOfChannels:2,getChannelData:i=>i?b:a}),a)
+  const words=[{start:0,end:.3,text:'Hi.'},{start:.4,end:1,text:'Again'},{start:2,end:3,text:'Later'}]
+  assert.equal(format(group(words,0)),'Hi. Again\nLater')
+})
 
 test('rounding carries to the next minute',()=>{
   assert.equal(clock(59.9999,true),'00:01:00,000')

@@ -1,6 +1,7 @@
 // Adapted from dkaraush/tinyasr web/index.html (Apache-2.0).
 import {group} from './core.js'
 let x, file, pcm, base, samples, total
+let peak=0,power=0
 const bytes = () => new Uint8Array(x.memory.buffer)
 function put(b) {
   const p = x.tinyasr_alloc(b.length)
@@ -48,18 +49,30 @@ self.onmessage = async ({data:d}) => {
       base ??= d.start || 0
       for (let i=0;i<d.audio.length;i+=80000) {
         const slice = d.audio.subarray(i,i+80000)
+        let max=0
+        for(let k=0;k<slice.length;k++){
+          max=Math.max(max,Math.abs(slice[k]))
+          power+=slice[k]**2
+        }
+        peak=Math.max(peak,max)
+        if(max>.001 && max<.2){
+          const gain=Math.min(12,.2/max)
+          for(let k=0;k<slice.length;k++) slice[k]*=gain
+        }
         new Float32Array(x.memory.buffer,pcm,slice.length).set(slice)
         x.tinyasr_file_push(file,pcm,slice.length)
         samples += slice.length
         drain()
         if (total) postMessage({progress:samples/total})
       }
-      if (!total) postMessage({seconds:samples/16000})
+      postMessage({ack:true})
     }
     if (d.finish) {
       x.tinyasr_file_finish(file)
       drain()
-      postMessage({done:true})
+      const rms=Math.sqrt(power/(samples||1))
+      postMessage({done:true,diagnostic:peak<.001?'近乎静音，请检查声音来源':
+        rms<.005?'音量偏低，已尝试增益，请检查音量':'有声音但未检出清晰人声，请检查背景声和语言设置'})
     }
   } catch(e) { postMessage({error:e.message}) }
 }

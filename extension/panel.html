@@ -4,7 +4,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>听笺</title>
 <link rel="stylesheet" href="panel.css">
-<header><strong>听笺</strong><span>离线转写 / 01</span></header>
+<header><strong>听笺</strong><span>本地转写 / 02</span></header>
 <main>
 <section>
 <label>语音语言 <select id="lang"><option value="zh-Hans">简体中文</option><option value="en">English</option></select></label>
@@ -13,11 +13,13 @@
 <video id="player" controls hidden></video>
 <p id="source">仅处理有权使用的公开视频</p>
 <progress max="1" value="0"></progress>
-<p role="status">播放 B 站或抖音视频，或选择文件。</p>
+<label><input id="rewind" type="checkbox" checked> 边播边转时从头开始</label>
+<p role="status">打开公开视频，优先字幕或快速转写。</p>
 <div class="bar"><button id="finish" hidden>结束并整理</button><button id="cancel" hidden>取消</button></div>
 </section>
 <nav><b>文字稿</b><button id="copy">复制全文</button><button id="txt">TXT</button><button id="srt">SRT</button></nav>
 <article></article>
 </main>
+<script src="signal.js"></script>
 <script type="module" src="panel.js"></script>
 </html>

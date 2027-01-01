@@ -1,9 +1,13 @@
 import {clock,format} from './core.js'
+import {allowed,decode,restricted} from './media.js'
 const $=s=>document.querySelector(s)
 const player=$('video'), status=$('[role=status]'), progress=$('progress')
 let job
 function release(j) {
   j.busy=false
+  j.fast=null
+  j.controller?.abort()
+  j.ack?.()
   j.worker?.terminate()
   j.stream?.getTracks().forEach(t=>t.stop())
   j.ctx?.close()
@@ -53,9 +57,44 @@ function append(j,rows) {
   }
 }
 function done(j) {
+  if(j.fast) j.port.postMessage({stop:true})
   release(j)
   progress.value=1
-  status.textContent=j.rows.length?'完成 · '+j.rows.length+' 段 · 点击文字定位':'未识别到语音'
+  status.textContent=j.rows.length?'完成 100% · '+j.rows.length+' 段 · 点击文字定位':
+    '未识别到语音 · '+(j.diagnostic||'未收到可用声音或字幕')
+}
+function report(j,ratio){
+  if(!Number.isFinite(ratio)||ratio<=0) return
+  progress.value=Math.min(.99,ratio)
+  const eta=j.live?(1-ratio)*j.duration:(performance.now()-j.started)/1000*(1/ratio-1)
+  status.textContent=(j.paused?'已暂停 · ':'')+Math.floor(progress.value*100)+'% · 预计剩余 '+clock(eta)
+}
+function realtime(j,overlay=false){
+  j.live=true
+  j.fast=null
+  j.paused=true
+  $('#source').textContent=(overlay?'平台字幕 · 屏幕文字':'播放器音频 · tinyasr')+' · 需要播放，约等于视频时长'
+  status.textContent='正在准备边播边转…'
+  j.port.postMessage({prepare:true,rewind:j.rewind})
+}
+async function fast(j,w){
+  try{
+    await decode(j,j.fast,audio=>new Promise((resolve,reject)=>{
+      if(!j.busy) return reject(Error())
+      j.ack=resolve
+      w.postMessage({audio},[audio.buffer])
+    }))
+    if(j.busy) w.postMessage({finish:true})
+  }catch(e){
+    if(!j.busy) return
+    j.controller.abort()
+    if(e.message===restricted || /encrypt|drm|protect/i.test(e.message)) return reset(restricted)
+    w.terminate()
+    $('article').replaceChildren()
+    j.rows=[]
+    progress.value=0
+    realtime(j)
+  }
 }
 function engine(j,audio) {
   status.textContent='加载本地模型…'
@@ -65,7 +104,12 @@ function engine(j,audio) {
     if(job!==j || !j.busy) return
     if(d.error) return reset(d.error)
     if(d.ready){
+      j.started=performance.now()
       if(audio) w.postMessage({audio,finish:true},[audio.buffer])
+      else if(j.fast){
+        status.textContent='读取完整音轨…'
+        fast(j,w)
+      }
       else {
         status.textContent='正在读取播放器音频…'
         $('#finish').hidden=false
@@ -73,14 +117,12 @@ function engine(j,audio) {
       }
     }
     if(d.rows) append(j,d.rows)
-    if(d.progress){
-      progress.value=d.progress
-      status.textContent='识别中 '+Math.floor(d.progress*100)+'%'
-    }
-    if(d.seconds) status.textContent='实时转写 · '+clock(d.seconds)
+    if(d.progress) report(j,d.progress)
+    if(d.ack){j.ack?.();j.ack=null;j.pending=Math.max(0,(j.pending||0)-1)}
+    if(d.diagnostic) j.diagnostic=d.diagnostic
     if(d.done) done(j)
   }
-  w.postMessage({lang:$('#lang').value,total:audio?.length})
+  w.postMessage({lang:$('#lang').value,total:audio?.length||(j.fast?j.duration*16000:0)})
 }
 async function local(file) {
   const j=begin('本地文件 · tinyasr')
@@ -93,17 +135,16 @@ async function local(file) {
     if(job!==j) return
     const data=await new OfflineAudioContext(1,1,16000).decodeAudioData(buf)
     if(job!==j) return
-    const mix=new OfflineAudioContext(1,data.length,16000)
-    const src=mix.createBufferSource()
-    src.buffer=data
-    src.connect(mix.destination)
-    src.start()
-    const mono=await mix.startRendering()
-    if(job===j) engine(j,mono.getChannelData(0).slice())
+    engine(j,speechChannel(data).slice())
   } catch { if(job===j) reset('无法解码，请选择浏览器支持的文件（≤256 MiB）') }
 }
+function push(j,audio,start){
+  j.pending=(j.pending||0)+1
+  if(j.pending>80) return reset('识别速度跟不上播放，请稍后重试')
+  j.worker.postMessage({audio,start},[audio.buffer])
+}
 async function capture(j) {
-  $('#source').textContent='标签页全部声音 · tinyasr'
+  $('#source').textContent='标签页全部声音 · 需要播放，约等于视频时长'
   try {
     const id=await chrome.tabCapture.getMediaStreamId({targetTabId:j.id})
     if(job!==j || j.ending) return
@@ -115,14 +156,15 @@ async function capture(j) {
     const ctx=j.ctx=new AudioContext({sampleRate:16000})
     const src=ctx.createMediaStreamSource(stream)
     src.connect(ctx.destination)
-    const node=ctx.createScriptProcessor(4096,1,1)
+    const node=ctx.createScriptProcessor(4096,2,1)
     src.connect(node).connect(ctx.destination)
     node.onaudioprocess=e=>{
-      if(job===j && j.busy && !j.ending && !j.paused) j.worker.postMessage({audio:e.inputBuffer.getChannelData(0),start:j.time})
+      if(job===j && j.busy && !j.ending && !j.paused) push(j,speechChannel(e.inputBuffer).slice(),j.time)
     }
     stream.getAudioTracks()[0].onended=()=>{if(job===j && j.busy) finish()}
     await ctx.resume()
     if(ctx.state!=='running') throw Error()
+    if(job===j && !j.ending) j.port.postMessage({tabReady:true})
   } catch {if(job===j) reset('播放器不可读。请点工具栏扩展图标授权标签页声音，再重新转写。')}
 }
 function finish(){
@@ -136,8 +178,9 @@ function finish(){
 }
 function web(id){
   const j=begin('检查显示中的字幕…')
+  j.rewind=$('#rewind').checked
   j.id=id
-  const port=j.port=chrome.tabs.connect(id,{name:'listen'})
+  const port=j.port=chrome.tabs.connect(id,{name:'listen',frameId:0})
   port.onDisconnect.addListener(()=>{
     void chrome.runtime.lastError
     if(job===j) reset('请在 B 站或抖音视频页播放，切换后重新转写。')
@@ -145,9 +188,9 @@ function web(id){
   port.onMessage.addListener(d=>{
     if(job!==j || !j.busy || j.ending) return
     if(d.error) return reset(d.error)
+    if(d.duration) j.duration=d.duration
     if(d.overlay){
-      $('#source').textContent='平台字幕 · 屏幕文字'
-      status.textContent='正在记录可见字幕…'
+      realtime(j,true)
       $('#finish').hidden=false
     }
     if(d.line){
@@ -161,19 +204,26 @@ function web(id){
       done(j)
     }
     if(d.prepare){
-      $('#source').textContent='播放器音频 · tinyasr'
+      j.platform=d.platform
+      if(!allowed(d.url,j.platform)) return realtime(j)
+      j.fast=d.url
+      j.controller=new AbortController()
+      $('#source').textContent='快速 · 当前完整音轨 · tinyasr'
       engine(j)
     }
+    if(d.ready) engine(j)
+    if(d.manual) status.textContent='取声已就绪，请点击视频播放'
     if(d.time!=null) j.time=d.time
     if(d.paused!=null) j.paused=d.paused
-    if(d.audio) j.worker.postMessage({audio:new Float32Array(d.audio),start:d.start})
+    if(d.time!=null && j.live) report(j,d.time/j.duration)
+    if(d.audio) push(j,new Float32Array(d.audio),d.start)
     if(d.fallback) capture(j)
     if(d.finish) finish()
   })
 }
 const win=await chrome.windows.getCurrent()
-chrome.runtime.onMessage.addListener((m,{tab},reply)=>{
-  if(m==='start' && tab?.windowId===win.id && tab.active){
+chrome.runtime.onMessage.addListener((m,{tab,id,frameId},reply)=>{
+  if(m==='start' && id===chrome.runtime.id && frameId===0 && tab?.windowId===win.id && tab.active){
     reply(true)
     if(!job?.busy) web(tab.id)
   }

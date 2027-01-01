@@ -1,17 +1,18 @@
 {
   "manifest_version": 3,
   "name": "听笺 | Web Video Transcriber",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "minimum_chrome_version": "116",
   "action": {"default_title":"打开听笺 / 授权当前标签页"},
-  "permissions": ["sidePanel","tabCapture","activeTab"],
+  "permissions": ["sidePanel","tabCapture","activeTab","scripting"],
+  "host_permissions": ["https://www.bilibili.com/*","https://*.bilivideo.com/*","https://*.douyinvod.com/*"],
   "side_panel": {"default_path":"panel.html"},
   "background": {"service_worker":"background.js"},
   "content_scripts": [{
     "matches":["https://www.bilibili.com/*","https://www.douyin.com/*"],
-    "js":["page.js"]
+    "js":["signal.js","page.js"]
   }],
   "content_security_policy": {
-    "extension_pages":"default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; media-src blob:; object-src 'none'; connect-src 'self'"
+    "extension_pages":"default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; media-src blob:; object-src 'none'; connect-src 'self' https://*.bilivideo.com https://*.douyinvod.com"
   }
 }

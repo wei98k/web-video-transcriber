@@ -1,5 +1,46 @@
 # 验收记录 / Verification
 
+## 0.2 隔离验证（2027-01-01，线上未验收）
+
+以下只在 Playwright 1.58.2 启动的独立临时 Chromium、空白配置中执行。浏览器禁用后台联网、屏蔽 DNS，详情页与 CDN 请求均由本地路由模拟，非真实平台数据。panel.html 在独立扩展标签运行，不代表真实侧栏和账号交互。测试结束关闭整个临时上下文并断言剩余页面为零。未打开用户 Chrome、未登录、未访问线上视频。
+
+### 短样本与回归
+
+- 本机语音系统朗读自拟英文：“The weather is nice today. We are going to the park. Please open the window and read the book.” 生成双声道反相、幅度各为原始的 5%、Opus/MP4、57,848 字节。旧等权混音会抵消；新路径检测声道功率，必要时选较强声道，低峰值有限增益。不是背景降噪或声源分离。
+- 模拟 B 站页面已有 DASH 条目和实际资源记录、抖音 currentSrc，两者的播放器均暂停在 0 秒，快速模式各得两段，首词 The、末词 book 均在，首两句合并、末尾省略号，未发现明显词义错误。B 站模拟用同一 MP4 作音轨，不验证真实分片布局、签名有效期、AAC 解码或 CDN 行为。
+- 模拟抖音媒体不支持 Range 时自动退回直接取声，从已定位的中间位置回到 0 秒，首句和末句均在。点击定位、页面按钮优先字幕、取消、换片清空、拒绝 302（未发出目标请求）、会员提示停止均通过。未验证 tabCapture 权限、系统回放音质、真实验证码、付费页或 DRM。页面文字和播放器保护标记仅作保守检查，不保证识别所有限制。
+- 本地文件离线重选、取消、跳转和刷新清空通过。实际写入 Chromium 临时下载文件，读回 UTF-8 TXT 96 字节、SRT 161 字节，各 2 段。逐段对照面板文字，并检查 SRT 序号、时间格式、起点单调及正时长；未写入日常下载目录。单测覆盖信号抵消、短句、时间、域名/协议/端口、保护标记及原模型校验。
+- 抖音 7403366987448978700 未取得可合法离线复现的原声，原两段失败原因仍未知。已增加静音、低电平、有声音但人声不清的差异提示。反相与低音量合成样本成功并不能确定该视频存在此问题。背景声、人声占比、具体音量和声道相关性待允许线上复核。
+
+### 50 分钟快速模式
+
+隔离模拟抖音页，播放器始终暂停于 0 秒。3,000 秒单声道 Opus/MP4，每分钟开头同一段英语，其余静音，不是 50 分钟连续讲话。媒体 3,668,800 字节，面板分 7 次读取同等字节，另有模拟页面播放器自身加载 1 次。点击至完成 **500.646 秒**（含模型加载，期间同机并行短测试），增量输出共 **100 段**，首段 00:00:00，末段 00:49:03，后续静音至结束。
+
+macOS 每 500 ms 用 ps 采样该独立测试进程的 Chromium 后代 RSS 之和（排除 Node 和采样命令，按 1024 KiB/MiB 取整）。启动前页面已载入时 **858 MiB**，采样峰值 **1,001 MiB**，较基线高 **143 MiB**，释放识别 Worker 后 **327 MiB**。含浏览器、渲染、GPU、模型等，共享页可能重复计数，受内存压缩、调度及回收影响，可能漏掉瞬时峰值；不是扩展独占内存或上界。分段限制的是媒体和待识别 PCM，不是文字或容器索引。此次用本轮开发中版本，后续加固了重定向、保护标记、并发分段和状态处理；最终版本复测短样本，未重跑长样本。
+
+### 网络范围
+
+隔离脚本用浏览器上下文请求事件及 CDP Network 对面板、网页（包括注入脚本）、识别 Worker 及已启动的扩展 service worker 监听；Worker 启动时先附加再继续。没有 offscreen 文档。检查方法、来源、是否携带正文及传输大小，不保存协议日志，不读取 Cookie、个人资料或请求正文。模拟路由只用固定测试地址及 Range 生成响应。独立的文件测试设为离线。
+
+一次 B 站模拟中面板 1 个 CDN GET，CDP 58,006 字节，Worker 包内 4 请求 36,224,828 字节；抖音含取消、换片、拒绝跳转、自动回退的一轮中面板 3 个 CDN GET，共 58,006 字节，Worker 包内 20 请求 145,787,399 字节。两轮各有页面自身媒体 GET 1 次 58,006 字节。CDP 大小含协议开销，未完成请求可为 0。没有发现扩展音频或文字上传、外部 POST、WebSocket 或后台外部请求。并非系统抓包：附加前启动流量、后台重启、原生侧栏、站点自身脚本与真实线上请求未覆盖，网页事件不一定能区分注入脚本和页面自身。
+
+### 复现
+
+使用下方的 Node、pnpm 和 Playwright 安装步骤。另需 macOS 本地 Samantha 语音及含 libopus 的 FFmpeg；fixture 仅在忽略目录生成，不随仓库分发。构建产物已随包提交，只有重新生成媒体库时才执行 `pnpm exec node vendor.mjs`。
+
+```sh
+mkdir -p .qa
+say -v Samantha -o .qa/english.aiff 'The weather is nice today. We are going to the park. Please open the window and read the book.'
+ffmpeg -i .qa/english.aiff -af 'pan=stereo|c0=0.05*c0|c1=-0.05*c0' -c:a libopus -movflags +faststart .qa/short.mp4
+ffmpeg -i .qa/english.aiff -af 'aresample=16000,apad=whole_len=960000,aloop=loop=49:size=960000' -c:a libopus -movflags +faststart .qa/long.mp4
+pnpm exec node smoke.mjs .qa/short.mp4 extension en
+pnpm exec node isolated.mjs .qa/short.mp4 bili
+pnpm exec node isolated.mjs .qa/short.mp4 regress
+pnpm exec node isolated.mjs .qa/long.mp4
+```
+
+以下是旧版本记录，不作为 0.2 线上结果。
+
 ## 已登录 Chrome 片段实测（2027-01-01）
 
 版本 dfc6c13，独立窗口，简中模式。各取一段而非整片转写。时长为播放器总时长，计时为启动后到手动结束的约数，不含后续导出操作。首条仅有进度读数。跳转以点击首段后读取播放器时间验证。TXT、SRT 分别点击，出现系统保存框后取消，不在用户目录落盘；不代表已核对线上文件内容。

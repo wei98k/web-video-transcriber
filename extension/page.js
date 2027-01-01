@@ -1,10 +1,12 @@
 function current() {
-  if (!/^\/video\//.test(location.pathname) &&
-      !(location.hostname==='www.douyin.com' && new URL(location.href).searchParams.has('modal_id'))) return
+  if (location.hostname==='www.bilibili.com'
+    ? !/^\/video\/(BV\w+|av\d+)\/?$/.test(location.pathname)
+    : !/^\/video\/\d+\/?$/.test(location.pathname) &&
+      !/^\d+$/.test(new URL(location.href).searchParams.get('modal_id'))) return
   return [...document.querySelectorAll('video')].filter(v=>{
     const r=v.getBoundingClientRect()
     return r.width>120 && r.height>80 && r.bottom>0 && r.top<innerHeight &&
-      r.left<innerWidth && r.right>0 && v.currentSrc && !v.mediaKeys
+      r.left<innerWidth && r.right>0 && v.currentSrc
   }).sort((a,b)=>Number(a.paused)-Number(b.paused)||b.clientWidth-a.clientWidth)[0]
 }
 
@@ -16,25 +18,38 @@ document.body.append(button)
 setInterval(()=>button.hidden=!current(),500)
 button.onclick=async e=>{
   if(!e.isTrusted) return
+  const v=current(),url=location.href,src=v?.currentSrc
+  if(!v) return
   if(!await chrome.runtime.sendMessage('open')) {
     button.textContent='请点扩展图标'
     return
   }
   for(let i=0;i<20;i++){
+    if(url!==location.href || v!==current() || v.currentSrc!==src) return
     try { if(await chrome.runtime.sendMessage('start')) return } catch {}
     await new Promise(r=>setTimeout(r,120))
   }
 }
 
-chrome.runtime.onConnect.addListener(port=>{
-  if(port.name!=='listen') return
+chrome.runtime.onConnect.addListener(async port=>{
+  if(port.name!=='listen' || port.sender?.url!==chrome.runtime.getURL('panel.html')) return
   const v=current()
   if(!v) return port.disconnect()
   const url=location.href, src=v.currentSrc
   let stream,ctx,timer,overlay,lastLine='',running=true
-  const send=d=>port.postMessage(d)
+  let live=false,rewind=false,held=false
+  const send=d=>{if(running) port.postMessage(d)}
+  const blocked=()=>v.mediaKeys || /试看|付费观看|付费解锁|会员专享|大会员观看|登录后观看|登录观看|登录后继续|登录解锁|扫码登录|验证码|安全验证|请完成验证|验证后继续|充电专属|购买本片|购买后观看/.test(document.body.innerText)
+  function deny(){
+    held=false
+    send({error:'检测到访问限制、验证、试看或受保护媒体，已停止'})
+    stop()
+  }
+  v.addEventListener('encrypted',deny)
   function stop(){
     running=false
+    v.removeEventListener('encrypted',deny)
+    if(held && valid()){held=false;v.play().catch(()=>{})}
     stream?.getTracks().forEach(t=>t.stop())
     stream=null
     ctx?.close()
@@ -48,67 +63,109 @@ chrome.runtime.onConnect.addListener(port=>{
     clearInterval(timer)
     port.disconnect()
   }
-  function finish(){stop();send({finish:true})}
+  function finish(){send({finish:true});stop()}
   port.onDisconnect.addListener(()=>{clearInterval(timer);stop()})
   const valid=()=>url===location.href && current()===v && v.currentSrc===src
   timer=setInterval(()=>{
     if(!valid()) return invalidate()
-    if(running) send({time:v.currentTime,paused:v.paused})
-    if(running && overlay && !v.paused){
+    if(running && blocked()) return deny()
+    if(running && live) send({time:v.currentTime,paused:v.paused})
+    if(running && live && overlay && !v.paused){
       const line=overlay()
       if(line && line!==lastLine) send({line,time:v.currentTime})
       lastLine=line
     }
   },200)
-  port.onMessage.addListener(m=>{
+  async function play(){
+    if(!running || !valid()) return
+    if(blocked()) return deny()
+    held=false
+    v.addEventListener('seeking',invalidate)
+    v.addEventListener('ratechange',invalidate)
+    v.addEventListener('ended',finish)
+    live=true
+    send({time:v.currentTime,paused:false})
+    try{await v.play()}catch{send({manual:true})}
+  }
+  async function hold(){
+    held ||= !v.paused
+    v.pause()
+    if(rewind || v.ended) v.currentTime=0
+    if(v.seeking) await new Promise(resolve=>v.addEventListener('seeked',resolve,{once:true}))
+  }
+  port.onMessage.addListener(async m=>{
     if(!valid()) return invalidate()
     if(m.stop) stop()
     if(m.seek!=null && !running) v.currentTime=m.seek
+    if(!running) return
+    if(blocked()) return deny()
+    if(m.prepare){
+      rewind=m.rewind===true
+      await hold()
+      if(!valid()||!running) return
+      if(overlay) return play()
+      return send({ready:true})
+    }
+    if(m.tabReady) return play()
     if(m.listen){
-      if(v.paused || v.playbackRate!==1) return send({error:'请用正常速度播放视频后重试'})
-      v.addEventListener('seeking',invalidate)
-      v.addEventListener('ratechange',invalidate)
-      v.addEventListener('ended',finish)
+      if(v.playbackRate!==1) return send({error:'请用正常速度播放视频后重试'})
       try {
         stream=v.captureStream()
         if(!stream.getAudioTracks().length) throw Error()
         ctx=new AudioContext({sampleRate:16000})
-        const node=ctx.createScriptProcessor(4096,1,1)
+        const node=ctx.createScriptProcessor(4096,2,1)
         ctx.createMediaStreamSource(stream).connect(node).connect(ctx.destination)
         let silent=0, heard=false
         node.onaudioprocess=e=>{
           if(!running || !stream || v.paused || !valid()) return
-          const a=e.inputBuffer.getChannelData(0)
+          const a=speechChannel(e.inputBuffer)
           heard ||= a.some(n=>Math.abs(n)>.0001)
-          if(!heard && ++silent>12) return fallback()
+          if(!heard){
+            if(++silent>12) return fallback()
+            return
+          }
           send({audio:Array.from(a),start:Math.max(0,v.currentTime-a.length/16000)})
         }
-        ctx.resume().then(()=>{if(ctx?.state!=='running') fallback()})
-        setTimeout(()=>{if(stream && !silent && !heard) fallback()},4000)
+        await ctx.resume()
+        if(ctx?.state!=='running') return fallback()
+        await play()
+        setTimeout(()=>{if(stream && !v.paused && !silent && !heard) fallback()},4000)
       } catch { fallback() }
     }
   })
-  function fallback(){
+  async function fallback(){
     stream?.getTracks().forEach(t=>t.stop())
     stream=null
     ctx?.close()
     ctx=null
-    if(running) send({fallback:true,time:v.currentTime})
+    if(!running||!valid()) return
+    v.removeEventListener('seeking',invalidate)
+    live=false
+    await hold()
+    send({fallback:true,time:v.currentTime})
   }
+  if(blocked()) return deny()
+  if(!Number.isFinite(v.duration)||v.duration<=0) return send({error:'请等待普通视频加载完成'})
+  const bili=location.hostname==='www.bilibili.com'
+  const info=bili?await chrome.runtime.sendMessage('playback').catch(()=>({blocked:true})):null
+  if(!running || !valid()) return
+  if(blocked() || info?.blocked || (info && Math.abs(info.duration-v.duration)>1)) return deny()
   const track=[...v.textTracks].find(t=>t.mode==='showing' && ['subtitles','captions'].includes(t.kind) && t.cues?.length)
   if(track){
-    stop()
     send({captions:Array.from(track.cues,c=>({start:c.startTime,end:c.endTime,text:c.getCueAsHTML().textContent}))})
+    stop()
   } else {
     const player=v.closest('#bilibili-player,.bpx-player-container,xg-player,.xgplayer')
     const line=()=>[...(player?.querySelectorAll('.bpx-player-subtitle-panel-text,.subtitle-item-text,xg-text-track') || [])]
       .filter(el=>el.getClientRects().length && getComputedStyle(el).visibility==='visible')
       .map(el=>el.innerText.trim()).filter(Boolean).join(' ')
-    if(line() && !v.paused){
+    if(line()){
       overlay=line
-      v.addEventListener('seeking',invalidate)
-      v.addEventListener('ended',finish)
-      send({overlay:true})
-    } else send({prepare:true})
+      send({overlay:true,duration:v.duration})
+    } else if(!bili){
+      send({prepare:true,platform:'douyin',url:src,duration:v.duration})
+    } else {
+      send({prepare:true,platform:'bili',url:Number.isFinite(info?.duration)?info.url:null,duration:v.duration})
+    }
   }
 })
