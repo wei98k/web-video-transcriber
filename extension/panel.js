@@ -1,5 +1,5 @@
 import {clock,format} from './core.js'
-import {allowed,decode,MediaStop} from './media.js'
+import {allowed,decode,MediaStop,mediaDetails} from './media.js'
 const $=s=>document.querySelector(s)
 const player=$('video'), status=$('[role=status]'), progress=$('progress')
 let job
@@ -16,6 +16,8 @@ function release(j) {
   $('#start').disabled=$('#pick').disabled=$('#lang').disabled=false
 }
 function reset(msg='已取消') {
+  $('#diagnosis').hidden=true
+  $('#diagnosis').textContent=''
   const old=job
   job=null
   if(old){
@@ -77,6 +79,14 @@ function realtime(j,overlay=false){
   status.textContent='正在准备边播边转…'
   j.port.postMessage({prepare:true,rewind:j.rewind})
 }
+function diagnose(j,reason,stop=true){
+  const info=j.failedMedia??j.lastMedia
+  const label=j.failedMedia?'失败请求':j.lastMedia?'最近媒体响应':'请求信息'
+  if(stop) reset(reason)
+  const el=$('#diagnosis')
+  el.textContent=reason+' · '+label+' · '+mediaDetails(info)
+  el.hidden=false
+}
 async function fast(j,w){
   try{
     await decode(j,j.fast,audio=>new Promise((resolve,reject)=>{
@@ -88,8 +98,12 @@ async function fast(j,w){
   }catch(e){
     if(!j.busy) return
     j.controller.abort()
-    if(e instanceof MediaStop) return reset(e.message)
-    if(/encrypt|drm|protect/i.test(e.message)) return reset('检测到受保护媒体，已停止')
+    if(e instanceof MediaStop) return diagnose(j,e.message)
+    if(/encrypt|drm|protect/i.test(e.message)) return diagnose(j,'检测到受保护媒体，已停止')
+    const reason={range:'不支持分段读取',codec:'音轨或编码不支持',metadata:'媒体索引过大',
+      'short read':'分段数据不完整',discontinuity:'音轨不连续或规格不支持',
+      rate:'采样率发生变化',incomplete:'音轨末段不完整'}
+    diagnose(j,'快速模式 · '+(Object.hasOwn(reason,e.message)?reason[e.message]:'媒体读取或解码失败'),false)
     w.terminate()
     $('article').replaceChildren()
     j.rows=[]
@@ -100,10 +114,14 @@ async function fast(j,w){
 function engine(j,audio) {
   status.textContent='加载本地模型…'
   const w=j.worker=new Worker('worker.js',{type:'module'})
-  w.onerror=()=>{if(job===j) reset('识别引擎加载失败')}
+  const failed=()=>{if(job===j && j.busy && j.worker===w){
+    if(j.fast) diagnose(j,'本地识别引擎失败')
+    else reset('本地识别引擎失败')
+  }}
+  w.onerror=failed
   w.onmessage=({data:d})=>{
     if(job!==j || !j.busy) return
-    if(d.error) return reset(d.error)
+    if(d.error) return failed()
     if(d.ready){
       j.started=performance.now()
       if(audio) w.postMessage({audio,finish:true},[audio.buffer])

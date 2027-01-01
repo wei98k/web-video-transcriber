@@ -3,7 +3,22 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import {clock,format,group} from './extension/core.js'
-import {allowed,protectedBox,decode,MediaStop} from './extension/media.js'
+import {allowed,protectedBox,decode,MediaStop,mediaDetails} from './extension/media.js'
+test('only sanitized request fields survive failure',async t=>{
+  const url='https://mock.bilivideo.com/private/123-1.m4s?token=secret'
+  const fetch=t.mock.method(globalThis,'fetch')
+  for(const [type,expected] of [['TEXT/HTML; private=secret','text/html'],['audio/secret','未取得'],[null,'未取得']]){
+    const job={platform:'bili',controller:new AbortController()}
+    fetch.mock.mockImplementation(async()=>{
+      if(!type) throw Error('Cookie: secret '+url)
+      return new Response(null,{status:403,headers:{'Content-Type':type}})
+    })
+    await assert.rejects(decode(job,url,()=>assert.fail()),MediaStop)
+    assert.equal(mediaDetails(job.failedMedia),'域名：mock.bilivideo.com · 端口：443 · HTTP 状态码：'+(type?'403':'未取得')+' · 媒体类型：'+expected)
+    assert.doesNotMatch(JSON.stringify(job.failedMedia),/private|secret|Cookie|https:|token|m4s/)
+  }
+  assert.equal(mediaDetails(),'域名：未取得 · 端口：未取得 · HTTP 状态码：未取得 · 媒体类型：未取得')
+})
 test('media refusals remain terminal and never echo the source',async t=>{
   const url='https://mock.bilivideo.com/123-1.m4s?private=fixture'
   const job={platform:'bili',controller:new AbortController()}

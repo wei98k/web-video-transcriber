@@ -14,10 +14,31 @@ export function allowed(url,platform){
 export class MediaStop extends Error {
   constructor(reason){super('快速模式 · '+reason+'，已停止')}
 }
+const knownTypes=new Set(['audio/mp4','video/mp4','application/mp4','application/octet-stream',
+  'audio/webm','video/webm','audio/mpeg','audio/aac','audio/ogg','video/ogg','text/html',
+  'application/json','text/plain','video/iso.segment','audio/iso.segment'])
+const missing='未取得'
+export function mediaDetails(info){
+  return '域名：'+(info?.host??missing)+' · 端口：'+(info?.port??missing)+
+    ' · HTTP 状态码：'+(info?.status??missing)+' · 媒体类型：'+(info?.type??missing)
+}
 function source(url,j){
   let size,recent
+  // decode() already checked the original HTTPS URL. Never retain its path in diagnostics.
+  const {hostname,port}=new URL(url)
   const chunk=512*1024
   async function load(start){
+    const info={host:hostname,port:port||'443'}
+    try{
+      const result=await request(start,info)
+      j.lastMedia=info
+      return result
+    }catch(error){
+      j.failedMedia??=info
+      throw error
+    }
+  }
+  async function request(start,info){
     const last=Math.min(start+chunk,size??Infinity)-1
     const res=await fetch(url,{signal:AbortSignal.any([j.controller.signal,AbortSignal.timeout(15000)]),
       headers:{Range:'bytes='+start+'-'+last},redirect:'error',credentials:'omit',
@@ -25,10 +46,12 @@ function source(url,j){
         // Fetch does not distinguish a forbidden redirect from a network failure.
         throw new MediaStop('访问限制、网络错误或重定向，无法确认来源')
       })
-    if(res.status===200 && /^(audio|video)\//i.test(res.headers.get('content-type'))) throw Error('range')
-    if(res.status!==206) throw new MediaStop('媒体请求未获有效分段响应（HTTP '+res.status+'）')
-    if(res.url!==url || res.redirected) throw new MediaStop('媒体地址发生变化')
+    if(Number.isInteger(res.status) && res.status>=100 && res.status<=599) info.status=res.status
     const mime=res.headers.get('content-type')?.split(';',1)[0].trim().toLowerCase()
+    if(knownTypes.has(mime)) info.type=mime
+    if(res.status===200 && /^(audio|video)\//i.test(mime)) throw Error('range')
+    if(res.status!==206) throw new MediaStop('媒体请求未获有效分段响应（HTTP '+(info.status??missing)+'）')
+    if(res.url!==url || res.redirected) throw new MediaStop('媒体地址发生变化')
     if(!/^(?:audio|video)\/[a-z0-9.+_-]+$/.test(mime) &&
         mime!=='application/mp4' && mime!=='application/octet-stream')
       throw new MediaStop('响应不是支持的媒体类型')

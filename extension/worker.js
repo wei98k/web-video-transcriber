@@ -74,5 +74,5 @@ self.onmessage = async ({data:d}) => {
       postMessage({done:true,diagnostic:peak<.001?'近乎静音，请检查声音来源':
         rms<.005?'音量偏低，已尝试增益，请检查音量':'有声音但未检出清晰人声，请检查背景声和语言设置'})
     }
-  } catch(e) { postMessage({error:e.message}) }
+  } catch { postMessage({error:true}) }
 }

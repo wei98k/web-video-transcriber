@@ -36,6 +36,8 @@ try{
     if(r.url()===target) return route.fulfill({contentType:'text/html',
       body:'<video crossorigin="anonymous" width="600" height="360" controls src="'+asset+'"></video>'})
     if(r.url()!==asset) return route.abort()
+    if(r.resourceType()==='fetch'&&mode==='refused')
+      return route.fulfill({status:403,contentType:'text/html; charset=utf-8',body:'private-fixture'})
     if(r.resourceType()==='fetch'&&mode==='redirect')
       return route.fulfill({status:302,headers:{location:'https://mock.bilivideo.com/other'}})
     if(r.resourceType()==='fetch'&&mode==='unsupported')
@@ -102,14 +104,21 @@ try{
     const wait=()=>p.waitForSelector('#cancel',{state:'hidden',timeout:30000})
     await p.locator('article button').last().evaluate(b=>b.click())
     await v.waitForFunction(()=>document.querySelector('video').currentTime>1)
+    mode='refused'
+    await start()
+    await wait()
+    assert.match(await p.innerText('#diagnosis'),/失败请求 · 域名：mock\.douyinvod\.com · 端口：443 · HTTP 状态码：403 · 媒体类型：text\/html$/)
+    assert.doesNotMatch(await p.innerText('body'),/private-fixture|charset|https:|test\.mp4/)
     mode='redirect'
     await start()
     await wait()
     assert.match(await status(),/访问限制/)
+    assert.match(await p.innerText('#diagnosis'),/端口：443 · HTTP 状态码：未取得 · 媒体类型：未取得$/)
     mode='normal'
     await start()
     await p.locator('#cancel').evaluate(b=>b.click())
     assert.equal(await status(),'已取消')
+    assert.equal(await p.textContent('#diagnosis'),'')
     await start()
     await p.waitForFunction(()=>document.querySelector('#source').innerText.includes('快速'))
     await v.evaluate(()=>history.pushState(null,'','/video/123456781'))
@@ -120,6 +129,7 @@ try{
     await p.waitForFunction(()=>document.querySelector('#source').innerText.includes('需要播放'))
     await wait()
     console.log('live',await status(),await p.innerText('article'))
+    assert.match(await p.innerText('#diagnosis'),/不支持分段读取.*HTTP 状态码：200 · 媒体类型：video\/mp4$/)
     assert.match(await p.innerText('article'),/weather/i)
     await v.evaluate(()=>{
       const t=document.querySelector('video').addTextTrack('subtitles')
