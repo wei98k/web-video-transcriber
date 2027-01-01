@@ -64,6 +64,85 @@ for(let i=0;i<123;i++){
 const sidx=box('sidx',words(0,2,44100,0,0,refs.length),...refs)
 const file=Buffer.concat([init,sidx,...segments])
 const parse=(data=file,duration=614.74,page=615.096)=>audioIndex.parse(data,duration,{},page)
+
+// Insert at the end of a container and adjust every ancestor, so a failure
+// cannot come from stale parent lengths instead of the injected child.
+function insert(path,child){
+  const data=Buffer.from(file.subarray(0,2442))
+  let end
+  for(const name of path){
+    const start=data.indexOf(name)-4
+    assert(start>=0)
+    const size=data.readUInt32BE(start)
+    end=start+size
+    data.writeUInt32BE(size+child.length,start)
+  }
+  return Buffer.concat([data.subarray(0,end),child,data.subarray(end)])
+}
+const stblPath=['moov','trak','mdia','minf','stbl']
+const configPath=[...stblPath,'stsd','mp4a']
+const group=(name,type)=>box(name,words(0),Buffer.from(type))
+function checkFragment(extra=[],outer=[],change=items=>items){
+  const ix=parse(),part=ix.parts[0]
+  const head=box('tfhd',words(0x20000,2))
+  const time=box('tfdt',words(0,0))
+  const run=box('trun',words(0x301,1,0,part.ticks,0))
+  const traf=box('traf',...change([time,...extra,run,head]))
+  const moof=box('moof',box('mfhd',words(0,1)),...outer,traf)
+  const offset=moof.length+8,payload=part.end-part.start-offset
+  const at=moof.indexOf('trun')
+  if(at!==-1){
+    moof.writeUInt32BE(offset,at+12)
+    moof.writeUInt32BE(payload,at+20)
+  }
+  audioIndex.verify(Buffer.concat([moof,box('mdat',zero(payload))]),ix,part)
+  assert(ix.checked.has(1))
+}
+test('skip bounded unknown children and non-seig groups independently of count and order',()=>{
+  const extras=[...Array(150).fill(box('xtra')),group('sgpd','abcd'),group('sbgp','roll'),
+    group('sgpd','roll'),group('sbgp','zzzz'),box('xtra',words(0,16))]
+  extras.at(-1).writeUInt32BE(1)
+  checkFragment(extras,[box('free')])
+  checkFragment()
+  parse(insert(stblPath,Buffer.concat(extras)))
+  parse(insert(configPath,box('xtra')))
+})
+test('protection markers stop in init, sample config, fragment and track fragment',()=>{
+  for(const name of ['encv','enca','sinf','tenc','pssh','senc','saiz','saio','sgpd','sbgp']){
+    const child=['sgpd','sbgp'].includes(name)?group(name,'seig'):box(name)
+    for(const path of [['moov'],['moov','mvex'],stblPath,configPath]){
+      assert.throws(()=>parse(insert(path,child)),name)
+    }
+    assert.throws(()=>checkFragment([box('xtra'),child]),name)
+    assert.throws(()=>checkFragment([],[child]),name)
+  }
+  for(const name of ['enca','encv','Opus']){
+    const data=Buffer.from(file.subarray(0,2442))
+    data.write(name,data.indexOf('mp4a'))
+    if(name==='Opus') data.write('dOps',data.indexOf('esds'))
+    assert.throws(()=>parse(data))
+  }
+})
+test('reject short headers, indeterminate groups, invalid or overflowing child lengths',()=>{
+  const invalid=[zero(7),words(0,0),words(7,0),words(9,0),words(0xffffffff,0),
+    words(1,0),words(1,0,0,15),words(1,0,0,17),words(1,0,1,16),words(1,0,0xffffffff,0xffffffff),
+    box('uuid',zero(15)),group('sgpd','sei'),group('sbgp','sei')]
+  for(const child of invalid){
+    assert.throws(()=>parse(insert(stblPath,child)))
+    assert.throws(()=>parse(insert(configPath,child)))
+    assert.throws(()=>checkFragment([child]))
+  }
+})
+test('require exactly one of each track fragment field, one track and a valid timescale',()=>{
+  for(const i of [0,1,2]){
+    assert.throws(()=>checkFragment([],[],items=>items.filter((_,j)=>j!==i)))
+    assert.throws(()=>checkFragment([],[],items=>[...items,items[i]]))
+  }
+  assert.throws(()=>parse(insert(['moov'],trak)))
+  const data=Buffer.from(file.subarray(0,2442))
+  data.writeUInt32BE(0,data.indexOf('mdhd')+16)
+  assert.throws(()=>parse(data))
+})
 test('synthetic AAC layout: 123 exact references, zero media, all boundaries verified',async t=>{
   assert.deepEqual([moov.length,sidx.length,init.length],[816,1508,934])
   const ix=parse()
@@ -101,9 +180,9 @@ test('one-frame overhang needs corroboration and cannot cover a shorter or drift
   bad.writeUInt32BE(960,bad.indexOf('trex')+16)
   assert.throws(()=>parse(bad))
 })
-test('reject protection, unknown groups, bad sample counts, discontinuity and wrong extents',()=>{
+test('reject protection, discontinuity and wrong extents',()=>{
   for(const [name,delta,value] of [['sgpd',8,'seig'],['sgpd',0,'sinf'],['free',0,'pssh'],
-    ['sbgp',8,'seig'],['sbgp',16,214],['sbgp',20,2],['sbgp',0,'othr'],
+    ['sbgp',8,'seig'],
     ['mfhd',8,0],['tfdt',8,1],['trun',12,981],['mdat',-4,64347]]){
     const data=Buffer.from(file.subarray(0,256000))
     const pos=data.indexOf(name)+delta

@@ -1,5 +1,24 @@
 # 验收记录 / Verification
 
+## 292045e 后的索引兼容性回归（仅离线）
+
+仅调整范围不可见时的索引解析。初始化要求单音轨、mp4a、esds 和有效时间基；原 Opus 索引样本不再作为正例。逐盒先核对头部、父边界、扩展长度与保护标记，再保留需要核验的盒。traf 中 tfhd、tfdt、trun 各一个，不限定排列和附加盒数量。sgpd/sbgp 必须足够读出完整分组类型，seig 停止，其他分组不再解析 roll 内容。未知盒按声明长度跨过，不在任意载荷中搜索字符串。保留单轨、序号、偏移、sidx 边界及时间连续性、样本字节和与 mdat 载荷相等、时长及大小限制。未修改请求、取消、权限或普通范围读取。
+
+三个测试文件共 36 项通过。覆盖 150 个附加盒、乱序、非 seig 分组、合法扩展长度、必需盒缺失或重复、非 mp4a、多轨、零时间基；初始化、样本配置、moof 和 traf 层的 encv、enca、sinf、tenc、pssh、senc、saiz、saio 及两种 seig 分组均拒绝。零长度、短头、父边界越界、扩展长度溢出和分组类型截断均拒绝。123 段合成样本仍逐段与原始字节匹配。
+
+隔离 Chromium 最终回归：模拟 206 范围不可见的 AAC 样本 721,028 字节、13 片，暂停完成 8 段（22.453 秒）；可见范围样本完成 2 段（8.251 秒）。不同样本并行测试，耗时非线上性能。损坏序号、拒绝、跳转、换片、取消、字幕、定位、实时回退和访问限制均通过。本地短英文样本通过界面导出 TXT 96 字节、SRT 161 字节，各 2 段，核对文字、序号和时间码。隔离上下文均已关闭。未操作用户 Chrome、未重载、未线上测试，未重跑独立长片性能及倍速实验。真实首片需重载后另行验收。
+
+基于下文已有的短英文及普通范围样本复现当前回归：
+
+~~~sh
+ffmpeg -n -stream_loop 4 -i .qa/short.mp4 -c:a aac -b:a 256k -movflags +empty_moov+frag_keyframe+default_base_moof+global_sidx+skip_trailer -frag_duration 2000000 -f mp4 .qa/indexed-aac.mp4
+pnpm exec node --test test.mjs indexed.test.mjs structure.test.mjs
+pnpm exec node isolated.mjs .qa/indexed-aac.mp4 indexed
+pnpm exec node isolated.mjs .qa/large.mp4 bili
+pnpm exec node isolated.mjs .qa/short.mp4 regress
+pnpm exec node smoke.mjs .qa/short.mp4 extension en
+~~~
+
 ## fb8941d 首片一次限量结构诊断（未验收整片）
 
 确认可见任务无 B 站并发，独立测试窗口内 Chrome 提供的 indexed.js、bili.js 与 fb8941d 一致。仅 BV1ub4y1K7SE，暂停，播放器 614.74 秒，当前播放信息 615.096 秒。对已正常播放的同一轨道做一次页面原生匿名 Range 0–255999，原址未跳转、206、实收 256,000 字节，本次 Content-Range **可见**，不推断此前不可见原因。只在内存运行该版本索引校验器，首个失败阶段 initLayout；这是直接对样本执行的诊断，不是侧栏报错。可见范围在正常侧栏会走另一条路径。未另点快转（首请求 512 KiB 会超过预算），未追加采样、保存媒体或测试其他视频。自开标签页和窗口均确认关闭。
@@ -54,7 +73,7 @@ moof 976, mdat 55177; moof 972, mdat 60300 (声明值，载荷截断)
 
 本地生成 813,753 字节、13 分片、约 25 秒英文 Opus 样本。13 项原单测和 14 项专项测试通过。隔离 Chromium 在脚本看不到范围字段的模拟 206 下，播放器暂停、约 14.55 秒得到 8 段，首尾均有文字。损坏片号、缺失索引、错序、错时长、超长或短块、矛盾范围、拒绝及跳转等负例停止；原可见范围模拟回归约 5.33 秒得到 2 段。隔离上下文均已关闭。真实 CDN 文件结构、实际长度及整片结果需重新加载后另行验收。
 
-基于下文已有的本机合成短英文样本复现：
+历史版本复现（当前版本请使用文首 AAC 样本）：
 
 ```sh
 ffmpeg -stream_loop 4 -i .qa/short.mp4 -c:a libopus -b:a 256k -vbr off -movflags +empty_moov+frag_keyframe+default_base_moof+global_sidx+skip_trailer -frag_duration 2000000 -f mp4 .qa/indexed.mp4

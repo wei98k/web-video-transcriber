@@ -4,8 +4,8 @@ import test from 'node:test'
 import './extension/indexed.js'
 import './extension/bili.js'
 
-// Generate the local, non-distributed Opus fixture as documented in VERIFICATION.md.
-const file=readFileSync(process.env.TJ_INDEX_FIXTURE||'.qa/indexed.mp4')
+// Generate the local, non-distributed AAC fixture as documented in VERIFICATION.md.
+const file=readFileSync(process.env.TJ_INDEX_FIXTURE||'.qa/indexed-aac.mp4')
 const duration=25.3
 const index=audioIndex.parse(file,duration)
 const url='https://mock.bilivideo.com/123-1.m4s'
@@ -67,7 +67,7 @@ test('failed checks expose only a fixed stage, status and media type',async t=>{
   let field,offset
   mock(t,r=>{r.bytes[r.bytes.indexOf(field)+offset]^=1})
   for(const [name,delta,failure] of [['ftyp',0,'initLayout'],['soun',0,'initTrack'],
-    ['Opus',0,'initCodec'],['sidx',11,'sidxTrack'],['mfhd',11,'fragmentSequence'],
+    ['mp4a',0,'initCodec'],['sidx',11,'sidxTrack'],['mfhd',11,'fragmentSequence'],
     ['tfdt',15,'fragmentTime'],['tfhd',11,'fragmentHeader'],['trun',15,'fragmentRun']]){
     field=name
     offset=delta
@@ -76,7 +76,7 @@ test('failed checks expose only a fixed stage, status and media type',async t=>{
   }
 })
 test('reject bad init, external data, encrypted tracks, nested or broken index and duration drift',()=>{
-  for(const [name,delta] of [['ftyp',0],['moov',0],['soun',0],['url ',7],['Opus',0],
+  for(const [name,delta] of [['ftyp',0],['moov',0],['soun',0],['url ',7],['mp4a',0],
     ['sidx',0],['sidx',11],['sidx',15],['sidx',31],['sidx',35],['sidx',36]]){
     const corrupt=Buffer.from(file)
     const p=corrupt.indexOf(name)
@@ -85,7 +85,7 @@ test('reject bad init, external data, encrypted tracks, nested or broken index a
     assert.throws(()=>audioIndex.parse(corrupt,duration))
   }
   const protectedFile=Buffer.from(file)
-  protectedFile.write('enca',file.indexOf('Opus'))
+  protectedFile.write('enca',file.indexOf('mp4a'))
   assert.throws(()=>audioIndex.parse(protectedFile,duration))
   assert.throws(()=>audioIndex.parse(file,duration+1))
   assert.throws(()=>audioIndex.parse(file.subarray(0,index.init-1),duration))
