@@ -25,6 +25,8 @@ pnpm exec node dev.mjs reload ID
 pnpm exec node dev.mjs pack release.zip
 ~~~
 
+普通 reload 只升级不同版本。已升级且明确需要重载同版时，单独执行 `pnpm exec node dev.mjs reload ID --force`。status 还显示后台进程本次启动的内存标识 boot 和安装事件 event。旧版显示 legacy，必须先普通升级。自然休眠唤醒也会改变 boot，所以强制重载须同时看到 accepted、标识变化及新后台的 update 事件。不要把单次读取版本或标识变化当成重载证明。
+
 后续每次修改扩展须在提交前运行 `pnpm exec node dev.mjs stamp` 并随修改一起提交。CLI 经新窗口内部页读取 Chrome 已加载的 version_name，用唯一标记查 Git 提交，不以磁盘 HEAD 代替。须有完整历史，保持目录干净，操作中不要改文件。清单除版本外有差异即拒绝自动重载，须负责人先征得同意再手动处理。仅分发 pack 产物，不把源码 ZIP 当发布包。锁屏边界见验收记录。
 
 ## 手动安装

@@ -16,6 +16,8 @@ These sites use showing tracks or visible captions first, then captureStream wit
 
 ## Private development builds
 
+Normal reload skips the same build. After upgrading legacy builds normally, use `pnpm exec node dev.mjs reload ID --force` only for an intentional same-build reload. Status includes the worker's in-memory boot ID and installation event. A natural wake can change the ID; force requires acceptance, a different ID and an update event. The permission gate still applies.
+
 The owner manually reloads once to bootstrap. On macOS with Chrome already running, automation previously authorized and this checkout loaded unpacked, finish tasks first and run `fnm use`, then `pnpm exec node dev.mjs status ID` or `pnpm exec node dev.mjs reload ID` with the actual extension ID. Refresh existing video tabs separately. Before each future extension commit run `pnpm exec node dev.mjs stamp` and commit the stamp together with the change. The CLI opens a temporary internal page, resolves Chrome's loaded version_name to its introducing commit using full Git history, and checks the checkout. Keep the tree clean and unchanged throughout. Manifest differences except versions block reload; obtain consent before manual intervention. Only `pnpm exec node dev.mjs pack release.zip` produces the distribution archive without the developer page and stamp. Do not distribute the source ZIP as a release. See Verification for lock-screen limitations.
 
 ## Install from GitHub

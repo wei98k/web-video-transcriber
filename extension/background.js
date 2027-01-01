@@ -1,4 +1,5 @@
 chrome.action.onClicked.addListener(tab => chrome.sidePanel.open({windowId:tab.windowId}))
+if(typeof importScripts==='function' && chrome.runtime.getManifest().version_name) importScripts('dev.worker.js')
 // No window messages or page-callable extension API. Treat the result as untrusted.
 function playback(){
   const state=window.__INITIAL_STATE__?.videoData
