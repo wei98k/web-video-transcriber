@@ -1,0 +1,26 @@
+const sites={
+  'www.youtube.com':{
+    accepts:({pathname,searchParams})=>pathname==='/watch'
+      ? /^[\w-]{11}$/.test(searchParams.get('v'))
+      : /^\/shorts\/[\w-]{11}\/?$/.test(pathname),
+    player:'#movie_player,.html5-video-player',
+    captions:'.ytp-caption-segment',
+    live:'.ytp-live,.ytp-live-badge',
+    tabOnly:true
+  }
+}
+const site=sites[location.hostname]
+function videoPage(){
+  const u=new URL(location.href)
+  if(u.protocol!=='https:' || u.port) return false
+  if(site) return site.accepts(u)
+  if(u.hostname==='www.bilibili.com') return /^\/video\/(BV\w+|av\d+)\/?$/.test(u.pathname)
+  return u.hostname==='www.douyin.com' &&
+    (/^\/video\/\d+\/?$/.test(u.pathname) || /^\d+$/.test(u.searchParams.get('modal_id')))
+}
+
+function visibleArea(v){
+  const r=v.getBoundingClientRect()
+  return (Math.min(innerWidth,r.right)-Math.max(0,r.left))*
+    (Math.min(innerHeight,r.bottom)-Math.max(0,r.top))
+}

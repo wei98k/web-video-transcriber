@@ -4,6 +4,8 @@
 
 Chrome desktop 116+, MV3, Simplified Chinese and English. Version 0.2 has been tested with isolated fixtures only. Full online acceptance is pending.
 
+YouTube: open www.youtube.com/watch?v=… or /shorts/… directly and click 转文字. Showing tracks, visible player captions or tabCapture only (all tab audio; authorize via toolbar). No media requests or fast mode on new sites. Restart on video changes; refresh detail pages reached from unmatched SPA routes. No live, age-gated or restricted content. Detection depends on visible markers; stop at any restriction.
+
 ## Install from GitHub
 
 With access to the [private repository](https://github.com/wei98k/web-video-transcriber), select Code → Download ZIP and extract. Open `chrome://extensions`, enable Developer mode, click Load unpacked and select **extension** (contains manifest.json), not the repository root. Keep the folder in place. No build, keys or first-run downloads. Reload the extension and refresh open video pages after updating.
@@ -28,7 +30,7 @@ Bilibili fast mode uses an isolated content script under native CORS rules. It r
 
 A Douyin blob source uses live transcription with an estimated duration. No detected speech yields an explicit message. Keep normal speed; faster playback was an isolated experiment only.
 
-Reload at chrome://extensions and review new permissions: scripting and www.bilibili.com read existing playback information on demand; *.bilivideo.com and *.douyinvod.com permit read-only media range GETs on rotating CDN subdomains. Button scripts match only the two sites. sidePanel provides UI; activeTab and tabCapture enable authorized tab audio.
+Reload at chrome://extensions and review new permissions: scripting and www.bilibili.com read existing playback information on demand; *.bilivideo.com and *.douyinvod.com permit read-only media range GETs on rotating CDN subdomains. Beyond Bilibili and Douyin, button scripts match only the additional video paths above. sidePanel provides UI; activeTab and tabCapture enable authorized tab audio.
 
 Fast mode requests up to 512 KiB at a time with no-store, keeping transient buffers and container indexes in memory. Roughly five seconds of PCM are acknowledged before the next block. No backend, telemetry, disk writes of media or persistent cache. Transcripts stay in memory unless copied or exported. Sites, the OS and browser have their own network and storage behavior. Code, WASM, VAD and models are bundled. Demuxing uses Mediabunny ([MPL-2.0](extension/MEDIA-LICENSE.txt), source in NOTICE).
 

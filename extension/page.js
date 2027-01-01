@@ -1,16 +1,15 @@
 function current() {
-  if (location.hostname==='www.bilibili.com'
-    ? !/^\/video\/(BV\w+|av\d+)\/?$/.test(location.pathname)
-    : !/^\/video\/\d+\/?$/.test(location.pathname) &&
-      !/^\d+$/.test(new URL(location.href).searchParams.get('modal_id'))) return
+  if(!videoPage()) return
   return [...document.querySelectorAll('video')].filter(v=>{
     const r=v.getBoundingClientRect()
     return r.width>120 && r.height>80 && r.bottom>0 && r.top<innerHeight &&
-      r.left<innerWidth && r.right>0 && v.currentSrc
-  }).sort((a,b)=>Number(a.paused)-Number(b.paused)||b.clientWidth-a.clientWidth)[0]
+      r.left<innerWidth && r.right>0 && v.currentSrc && (!site || visible(v))
+  }).sort((a,b)=>(site && visibleArea(b)-visibleArea(a)) ||
+    Number(a.paused)-Number(b.paused)||b.clientWidth-a.clientWidth)[0]
 }
 
-const playerSelector='#bilibili-player,.bpx-player-container,xg-player,.xgplayer'
+const playerSelector=site?.player??'#bilibili-player,.bpx-player-container,xg-player,.xgplayer'
+const playerFor=v=>v.closest(playerSelector)??(site?v.parentElement:null)
 const verifyModal='.geetest_panel,.geetest_box,.captcha-verify-container,#captcha_container'
 const loginModal='.bili-mini-login,.login-modal,.login-dialog,.login-panel-popover,.login-pannel-popover,[data-e2e="login-modal"]'
 const modalSelector=[verifyModal,loginModal,'.bili-mini-mask','dialog[open]','[role="dialog"]',
@@ -21,6 +20,7 @@ const playerLayer=['[role="alert"]','[role="status"]','[class*="mask"]','[class*
 const unrelated=['[class*="comment"]','[class*="danmu"]','[class*="danmaku"]','[class*="subtitle"]',
   '[class*="recommend"]','[class*="video-desc"]','[class*="caption"]','#comment','#v_desc','bili-comments','xg-text-track'].join(',')
 const reasons={
+  live:'暂不支持直播',age:'检测到年龄限制',ad:'请等待广告结束',
   drm:'播放信息标记为 DRM',encrypted:'检测到加密媒体',preview:'播放信息标记为试看',
   paid:'播放信息标记为付费',charging:'播放信息标记为充电专属',
   login:'检测到登录弹层',verify:'检测到安全验证弹层',trial:'播放器显示试看提示',
@@ -45,6 +45,16 @@ function layerReason(layer,inPlayer){
     const el=nodes.currentNode.parentElement
     if(!el.closest(unrelated) && visible(el)) label+=nodes.currentNode.data.trim()
   }
+  if(site){
+    if(/captcha|verify.*human|not a bot|security check|验证身份/i.test(label)) return 'verify'
+    if(/age.restricted|confirm.*age|over 18|年龄限制|年齡限制|年满18/i.test(label)) return 'age'
+    if(/sign\s*in|log\s*in|登入|登录/i.test(label)) return 'login'
+    if(/members?[- ]only|subscribers?[- ]only|join this channel|会员|會員|订阅后/i.test(label)) return 'member'
+    if(/purchase|rent or buy|buy or rent|paid content|付费|付費|购买/i.test(label)) return 'purchase'
+    if(/DRM|encrypted|加密/i.test(label)) return 'drm'
+    if(/live stream|直播中/i.test(label)) return 'live'
+    if(/试看|preview only/i.test(label)) return 'trial'
+  }
   if(/验证码|安全验证|请完成验证|验证后继续|滑动验证|人机验证/.test(label)) return 'verify'
   if(/登录后观看|登录观看|登录后继续|登录解锁|扫码登录|请先登录|请登录|密码登录|账号登录/.test(label)) return 'login'
   if(!inPlayer) return
@@ -54,8 +64,19 @@ function layerReason(layer,inPlayer){
   if(/付费观看|付费解锁|购买本片|购买后观看/.test(label)) return 'purchase'
 }
 function restriction(v){
-  if(v.mediaKeys) return 'encrypted'
-  const player=v.closest(playerSelector)
+  if(v.mediaKeys || protectedMedia.has(v)) return 'encrypted'
+  const player=playerFor(v)
+  if(site){
+    if(v.duration===Infinity || player?.matches(site.live) ||
+      [...player?.querySelectorAll(site.live)??[]].some(visible)) return 'live'
+    if(player?.matches('.ad-showing')) return 'ad'
+    for(const layer of document.querySelectorAll('ytd-player-error-message-renderer,.ytp-error,.ytp-offline-slate,.ytp-paid-content-overlay,[id*="captcha"],iframe[src*="captcha"]')){
+      if(!visible(layer)) continue
+      if(layer.matches('[id*="captcha"],iframe')) return 'verify'
+      const reason=layerReason(layer,true)
+      if(reason) return reason
+    }
+  }
   for(const layer of document.querySelectorAll(modalSelector)){
     const reason=layerReason(layer,player?.contains(layer))
     if(reason) return reason
@@ -66,6 +87,8 @@ function restriction(v){
   }
 }
 
+const protectedMedia=new WeakSet()
+if(site) document.addEventListener('encrypted',e=>protectedMedia.add(e.target),true)
 const button=document.createElement('button')
 button.textContent='转文字'
 button.style.cssText='position:fixed;right:22px;bottom:110px;background:#164b40;color:white;border:1px solid #acdace;padding:10px 18px;border-radius:24px;z-index:2147483646;cursor:pointer;font:600 14px sans-serif'
@@ -94,7 +117,7 @@ chrome.runtime.onConnect.addListener(async port=>{
   if(!v) return port.disconnect()
   const url=location.href, src=v.currentSrc
   let stream,ctx,timer,overlay,lastLine='',running=true
-  let live=false,rewind=false,held=false
+  let live=false,rewind=false,held=false,previous=0
   const controller=new AbortController()
   let indexState={}
   let audioUrl,total,pending=false,sequence=0
@@ -123,21 +146,33 @@ chrome.runtime.onConnect.addListener(async port=>{
     stream=null
     ctx?.close()
     ctx=null
-    v.removeEventListener('seeking',invalidate)
+    v.removeEventListener('seeking',onSeek)
     v.removeEventListener('ratechange',invalidate)
     v.removeEventListener('ended',finish)
   }
   function invalidate(){
+    lifetime.abort()
     stop()
     clearInterval(timer)
     port.disconnect()
   }
   function finish(){send({finish:true});stop()}
-  port.onDisconnect.addListener(()=>{clearInterval(timer);stop()})
+  const lifetime=new AbortController()
+  port.onDisconnect.addListener(()=>{lifetime.abort();clearInterval(timer);stop()})
   const valid=()=>url===location.href && current()===v && v.currentSrc===src
+  if(site){
+    const options={signal:lifetime.signal}
+    v.addEventListener('emptied',invalidate,options)
+    navigation.addEventListener('currententrychange',()=>{if(!valid()) invalidate()},options)
+    window.addEventListener('pagehide',invalidate,options)
+  }
   timer=setInterval(()=>{
     if(!valid()) return invalidate()
     if(running && blocked()) return
+    if(site && running && live){
+      if(previous>v.duration-.6 && v.currentTime<previous-.2) return finish()
+      previous=v.currentTime
+    }
     if(running && live) send({time:v.currentTime,paused:v.paused})
     if(running && live && overlay && !v.paused){
       const line=overlay()
@@ -149,12 +184,17 @@ chrome.runtime.onConnect.addListener(async port=>{
     if(!running || !valid()) return
     if(blocked()) return
     held=false
-    v.addEventListener('seeking',invalidate)
+    previous=v.currentTime
+    v.addEventListener('seeking',onSeek)
     v.addEventListener('ratechange',invalidate)
     v.addEventListener('ended',finish)
     live=true
     send({time:v.currentTime,paused:false})
     try{await v.play()}catch{send({manual:true})}
+  }
+  function onSeek(){
+    if(site && v.loop && previous>v.duration-.6 && v.currentTime<.3 && valid()) return finish()
+    invalidate()
   }
   async function hold(){
     held ||= !v.paused
@@ -213,6 +253,7 @@ chrome.runtime.onConnect.addListener(async port=>{
     if(m.tabReady) return play()
     if(m.listen){
       if(v.playbackRate!==1) return send({error:'请用正常速度播放视频后重试'})
+      if(site?.tabOnly) return send({fallback:true,time:v.currentTime})
       try {
         stream=v.captureStream()
         if(!stream.getAudioTracks().length) throw Error()
@@ -243,10 +284,10 @@ chrome.runtime.onConnect.addListener(async port=>{
     ctx?.close()
     ctx=null
     if(!running||!valid()) return
-    v.removeEventListener('seeking',invalidate)
+    v.removeEventListener('seeking',onSeek)
     live=false
     await hold()
-    send({fallback:true,time:v.currentTime})
+    if(running && valid() && !blocked()) send({fallback:true,time:v.currentTime})
   }
   if(blocked()) return
   if(!Number.isFinite(v.duration)||v.duration<=0) return send({error:'请等待普通视频加载完成'})
@@ -262,13 +303,15 @@ chrome.runtime.onConnect.addListener(async port=>{
     send({captions:Array.from(track.cues,c=>({start:c.startTime,end:c.endTime,text:c.getCueAsHTML().textContent}))})
     stop()
   } else {
-    const player=v.closest(playerSelector)
-    const line=()=>[...(player?.querySelectorAll('.bpx-player-subtitle-panel-text,.subtitle-item-text,xg-text-track') || [])]
-      .filter(el=>el.getClientRects().length && getComputedStyle(el).visibility==='visible')
+    const player=playerFor(v)
+    const line=()=>[...(player?.querySelectorAll(site?.captions??'.bpx-player-subtitle-panel-text,.subtitle-item-text,xg-text-track') || [])]
+      .filter(visible)
       .map(el=>el.innerText.trim()).filter(Boolean).join(' ')
     if(line()){
       overlay=line
       send({overlay:true,duration:v.duration,position:v.currentTime})
+    } else if(site){
+      send({realtime:true,duration:v.duration,position:v.currentTime})
     } else if(!bili){
       send({prepare:true,platform:'douyin',url:src,duration:v.duration,position:v.currentTime})
     } else {

@@ -2,7 +2,9 @@
 
 [English](README.en.md) | [验收记录](VERIFICATION.md)
 
-Chrome 116+ 桌面版 MV3 扩展。简中 / 英文。0.2 的两个站点流程仅用隔离样本验证，线上整片待验收。
+Chrome 116+ 桌面版 MV3 扩展。简中 / 英文。新增站点仅做隔离测试。
+
+YouTube：直接打开 www.youtube.com/watch?v=… 或 /shorts/…，点「转文字」。仅用显示中的原生轨、当前可见播放器字幕或 tabCapture（整个标签页，请先点击工具栏图标授权），不快转。新增站点均不请求媒体，换片须重新启动；从站内首页进入未出现按钮时刷新详情页。不支持直播、年龄限制或其他受限内容；检查依赖可见标记，遇限制请停止。
 
 ## 手动安装
 
@@ -25,7 +27,7 @@ B 站快速模式由视频页内的隔离内容脚本按浏览器原生 CORS 规
 
 抖音若只提供 blob 地址则使用边播边转，面板显示预计用时。没有清晰语音时提示“没检测到人声”。倍速只作隔离试验，真实转写请保持正常速度。
 
-升级时在 chrome://extensions 重新加载听笺并按提示确认：scripting 与 www.bilibili.com 站点访问用于单击后读取当前文档的播放信息；*.bilivideo.com、*.douyinvod.com 用于只读分段 GET，因 CDN 子域不固定而使用通配。仅 www.bilibili.com 和 www.douyin.com 注入按钮。sidePanel 显示界面，activeTab / tabCapture 用于用户授权的标签音频。
+升级时在 chrome://extensions 重新加载听笺并按提示确认：scripting 与 www.bilibili.com 站点访问用于单击后读取当前文档的播放信息；*.bilivideo.com、*.douyinvod.com 用于只读分段 GET，因 CDN 子域不固定而使用通配。除 www.bilibili.com 和 www.douyin.com 外，仅在上方列出的新增视频路径注入按钮。sidePanel 显示界面，activeTab / tabCapture 用于用户授权的标签音频。
 
 快速模式按 512 KiB 请求，内存中短暂保留分段及容器索引，约每 5 秒 PCM 等识别完成再继续。媒体使用 no-store，不写磁盘、不复用跨任务缓存。文本随任务留在内存，主动复制或导出才写出。无后台服务器或遥测；浏览器、操作系统与平台自身的缓存及网络行为不在此保证内。代码、WASM、VAD 和模型均随包提供。媒体解封装使用 Mediabunny（[MPL-2.0](extension/MEDIA-LICENSE.txt)，源码见 NOTICE）。
 

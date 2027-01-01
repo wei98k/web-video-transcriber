@@ -195,7 +195,7 @@ async function capture(j) {
     await ctx.resume()
     if(ctx.state!=='running') throw Error()
     if(job===j && !j.ending) j.port.postMessage({tabReady:true})
-  } catch {if(job===j) reset('播放器不可读。请点工具栏扩展图标授权标签页声音，再重新转写。')}
+  } catch {if(job===j && !j.ending) reset('播放器不可读。请点工具栏扩展图标授权标签页声音，再重新转写。')}
 }
 function finish(){
   if(!job?.busy || job.ending) return
@@ -213,12 +213,13 @@ function web(id){
   const port=j.port=chrome.tabs.connect(id,{name:'listen',frameId:0})
   port.onDisconnect.addListener(()=>{
     void chrome.runtime.lastError
-    if(job===j) reset('请在 B 站或抖音视频页播放，切换后重新转写。')
+    if(job===j) reset('请在支持的视频页播放，切换后重新转写。')
   })
   port.onMessage.addListener(d=>{
     if(job!==j || !j.busy || j.ending) return
     if(d.error) return reset(d.error)
     if(d.duration){j.duration=d.duration;j.position=d.position??0}
+    if(d.realtime) return realtime(j)
     if(d.overlay){
       realtime(j,true)
       $('#finish').hidden=false
