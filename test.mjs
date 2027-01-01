@@ -25,7 +25,7 @@ test('only sanitized request fields survive failure',async t=>{
       if(!type) throw Error('Cookie: secret '+url)
       return new Response(null,{status:403,headers:{'Content-Type':type}})
     })
-    await assert.rejects(decode(job,url,()=>assert.fail()),MediaStop)
+    await assert.rejects(decode(job,url,()=>assert.fail()),type?MediaStop:NetworkFallback)
     assert.equal(mediaDetails(job.failedMedia),'域名：mock.douyinvod.com · 端口：443 · HTTP 状态码：'+(type?'403':'未取得')+' · 媒体类型：'+expected)
     assert.doesNotMatch(JSON.stringify(job.failedMedia),/private|secret|Cookie|https:|token|m4s/)
   }
@@ -35,9 +35,9 @@ test('media refusals remain terminal and never echo the source',async t=>{
   const url='https://mock.douyinvod.com/video/123-1.m4s?private=fixture'
   const job={platform:'douyin',controller:new AbortController()}
   const fetch=t.mock.method(globalThis,'fetch',async()=>new Response(null,{status:403}))
-  for(const reason of [/HTTP 403/,/重定向/,/分段范围/]){
+  for(const [reason,kind] of [[/HTTP 403/,MediaStop],[/重定向/,NetworkFallback],[/分段范围/,MediaStop]]){
     await assert.rejects(decode(job,url,()=>assert.fail()),e=>
-      e instanceof MediaStop && reason.test(e.message) && !e.message.includes('private'))
+      e instanceof kind && reason.test(e.message) && !e.message.includes('private'))
     if(fetch.mock.callCount()===1) fetch.mock.mockImplementation(async()=>{throw Error(url)})
     else fetch.mock.mockImplementation(async()=>({status:206,url,headers:new Headers({'content-type':'video/mp4'})}))
   }
@@ -57,23 +57,48 @@ test('playback distinguishes mismatched CID paths, unused tracks and refusal wit
     window:{__INITIAL_STATE__:{videoData:{bvid:'BV1mock',pages:[{cid:123}]}},
       __playinfo__:{data:{timelength:5000,dash:{audio:[track]}}}}}
   const playback=runInNewContext(source+'\nplayback',context)
-  assert.equal(playback().missing,'path')
+  const path=value=>{track.baseUrl='https://mock.bilivideo.com/'+value}
+  for(const value of ['123/audio.m4s','123-1.m4s','audio123x.m4s','a.123.m4s','prefix_123_2.m4s']){
+    path(value)
+    assert.equal(playback().url,track.baseUrl)
+  }
+  for(const value of ['1234/1.m4s','0123-1.m4s','91234.m4s','file.m4s?cid=123','file.m4s#123']){
+    path(value)
+    assert.equal(playback().missing,'path')
+  }
   response=403
   assert.equal(playback().blocked,'refused')
   track.baseUrl='https://mock.bilivideo.com/123-1.m4s'
   response=null
   assert.equal(playback().missing,'unused')
   response=0
-  assert.equal(playback().blocked,'unavailable')
-  response=206
+  assert.equal(playback().missing,'unavailable')
+  assert.equal(playback().url,undefined)
+  response=200
   assert.equal(playback().url,track.baseUrl)
+  context.location.search='?p=2'
+  context.window.__INITIAL_STATE__.videoData.pages.push({cid:456})
+  assert.equal(playback().missing,'path')
+  path('456/audio.m4s')
+  assert.equal(playback().url,track.baseUrl)
+  const info=context.window.__playinfo__.data
+  info.cid=123
+  assert.equal(playback(),null)
+  info.cid=456
+  info.dash.audio.push({baseUrl:'https://mock.bilivideo.com/456-other.m4s'})
+  context.performance.getEntriesByName=url=>[{responseStatus:url===track.baseUrl?0:206}]
+  assert.equal(playback().missing,'unavailable')
+  for(const code of [401,403]){
+    context.performance.getEntriesByName=url=>[{responseStatus:url===track.baseUrl?0:code}]
+    assert.equal(playback().blocked,'refused')
+  }
 })
 
-test('only identifiable transient faults allow live playback, never a retry or raw error',async t=>{
+test('ambiguous fetch and transient errors permit live playback but not refusals or retries',async t=>{
   const fetch=t.mock.method(globalThis,'fetch')
   const url='https://mock.bilivideo.com/123-1.m4s'
   for(const [status,type,failure,live] of [
-    [0,'timeout','timeout',true],[0,'unknown','network',false],
+    [0,'timeout','timeout',true],[0,'unknown','network',true],
     [206,'audio/mp4','interrupted',true],[408,'audio/mp4','temporary',true],
     [502,'audio/mp4','temporary',true],[503,'text/html','status',false],
     [504,'audio/mp4','temporary',true],[401,'audio/mp4','status',false],[403,'audio/mp4','status',false]

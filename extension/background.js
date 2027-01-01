@@ -11,23 +11,28 @@ function playback(){
   const id=location.pathname.split('/')[2]
   const part=Number(new URL(location.href).searchParams.get('p')||1)
   const cid=state?.pages?.[part-1]?.cid
-  if(!cid || !info || (state.bvid!==id && 'av'+state.aid!==id) ||
+  if(!Number.isSafeInteger(part) || part<1 ||
+      !(typeof cid==='string' || Number.isSafeInteger(cid)) || !/^[1-9][0-9]*$/.test(String(cid)) ||
+      !info || (state.bvid!==id && 'av'+state.aid!==id) ||
       (info.cid!=null && info.cid!==cid)) return null
   if(!Array.isArray(info.dash?.audio)) return null
-  let matched=false
+  let matched=false,selected
+  const duration=info.timelength/1000
   for(const track of info.dash.audio.slice(0,16)){
     const url=track.baseUrl || track.base_url
     if(typeof url!=='string' || url.length>=8192) continue
     const entry=performance.getEntriesByName(url,'resource').at(-1)
     if(entry && [401,403].includes(entry.responseStatus)) return {blocked:'refused'}
-    if(!new URL(url).pathname.includes('/'+cid+'-')) continue
+    // Check all current DASH candidates for refusals, but never switch
+    // away from the first matching track used by the player.
+    if(selected || !new URL(url).pathname.match(/[0-9]+/g)?.includes(String(cid))) continue
     matched=true
     if(!entry) continue
-    if(!entry.responseStatus) return {blocked:'unavailable'}
-    if(![200,206].includes(entry.responseStatus)) return {blocked:'resource'}
-    return {url,duration:info.timelength/1000}
+    if(!entry.responseStatus) selected={missing:'unavailable',duration}
+    else if(![200,206].includes(entry.responseStatus)) selected={blocked:'resource'}
+    else selected={url,duration}
   }
-  return {missing:matched?'unused':'path',duration:info.timelength/1000}
+  return selected??{missing:matched?'unused':'path',duration}
 }
 chrome.runtime.onMessage.addListener((m,s,reply)=>{
   if(m!=='playback' || s.id!==chrome.runtime.id || !s.tab?.active || s.frameId!==0 ||

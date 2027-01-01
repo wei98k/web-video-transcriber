@@ -235,7 +235,8 @@ function web(id){
     }
     if(d.prepare){
       j.platform=d.platform
-      const issue=d.missing==='path'?'当前音轨路径与分段标识不匹配':
+      const issue=d.missing==='unavailable'?'未取得当前音轨响应状态':
+        d.missing==='path'?'当前音轨路径与分段标识不匹配':
         d.missing==='unused'?'未找到匹配音轨的播放器请求记录':preflightIssue(d.url,j.platform)
       if(issue){
         diagnose(j,'快速模式未发起请求 · '+issue,false)

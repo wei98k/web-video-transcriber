@@ -22,6 +22,7 @@ try{
   let mode=indexed?'opaque':'normal'
   const unexpected=[]
   const counts={}
+  let attempts=0
   c.on('request',r=>{
     const u=r.url()
     if(!u.startsWith(root+'/') && !u.startsWith('blob:') &&
@@ -47,6 +48,7 @@ try{
       <div class="video-desc">充电专属 付费解锁</div>
       <dialog>请先登录</dialog>`})
     if(r.url()!==asset && r.url()!==unsupportedPath) return route.abort()
+    if(r.resourceType()==='fetch') attempts++
     if(r.resourceType()==='fetch' && mode==='lateGate')
       await v.evaluate(()=>window.__playinfo__.data.is_preview=1)
     if(r.resourceType()==='fetch' && ['temporary','lateGate'].includes(mode))
@@ -155,11 +157,34 @@ try{
     await v.evaluate(()=>window.__playinfo__.data.timelength+=2000)
     await expectStop('播放信息与播放器时长不符')
     await v.evaluate(()=>window.__playinfo__.data.timelength-=2000)
-    for(const [responseStatus,label] of [[0,'未取得当前音轨响应状态'],[403,'当前音轨请求被拒绝'],[500,'当前音轨响应状态异常']]){
+    for(const [responseStatus,label] of [[401,'当前音轨请求被拒绝'],[403,'当前音轨请求被拒绝'],[500,'当前音轨响应状态异常']]){
       await v.evaluate(status=>{performance.getEntriesByName=()=>[{responseStatus:status}]},responseStatus)
       await expectStop(label)
     }
-    await v.evaluate(()=>{delete performance.getEntriesByName})
+    const expectLive=async (pattern,requests)=>{
+      const before=attempts
+      await p.locator('#start').evaluate(b=>b.click())
+      await p.waitForFunction(()=>document.querySelector('#source').innerText.includes('需要播放'))
+      await p.waitForFunction(()=>document.querySelector('[role=status]').innerText.includes('加载本地模型'))
+      assert.match(await p.innerText('#source'),/预计用时 00:00:\d\d/)
+      assert.match(await p.innerText('#diagnosis'),pattern)
+      assert.equal(attempts-before,requests)
+      assert.equal(await p.innerText('article'),'')
+      await p.locator('#cancel').evaluate(b=>b.click())
+      assert.equal(await p.innerText('[role=status]'),'已取消')
+    }
+    await v.evaluate(()=>{performance.getEntriesByName=()=>[{responseStatus:0}]})
+    await expectLive(/未发起请求.*未取得当前音轨响应状态/,0)
+    // MAIN sees a candidate but the isolated content world has no timing for it.
+    await v.evaluate(()=>{
+      performance.getEntriesByName=()=>[{responseStatus:206}]
+      window.__playinfo__.data.dash.audio[0].baseUrl='https://mock.bilivideo.com/123/unused.m4s'
+    })
+    await expectLive(/未发起请求.*未取得当前音轨响应状态/,0)
+    await v.evaluate(()=>{
+      delete performance.getEntriesByName
+      window.__playinfo__.data.dash.audio[0].baseUrl=document.querySelector('video').currentSrc
+    })
     await v.locator('.trial-mask').evaluate(el=>el.style.display='block')
     await expectStop('播放器显示试看提示')
     await v.locator('.trial-mask').evaluate(el=>el.style.display='none')
@@ -174,7 +199,7 @@ try{
     await p.getByRole('status').filter({hasText:'检测到加密媒体'}).waitFor({timeout:5000})
     assert.equal(await p.innerText('article'),'')
     console.log('scoped prompts, playback restrictions and encrypted event passed')
-    for(const [key,pattern] of [[indexed?'corrupt':'opaque',indexed?/mfhd/:/初始化布局/],['refused',/403/],['unauthorized',/401/],['redirect',/跨域|重定向/]]){
+    for(const [key,pattern] of [[indexed?'corrupt':'opaque',indexed?/mfhd/:/初始化布局/],['refused',/403/],['unauthorized',/401/]]){
       mode=key
       await p.locator('#start').evaluate(b=>b.click())
       await p.waitForSelector('#diagnosis',{timeout:20000})
@@ -183,6 +208,8 @@ try{
       assert.equal(await v.locator('video').evaluate(x=>x.currentTime),0)
       assert.doesNotMatch(await p.innerText('#source'),/需要播放/)
     }
+    mode='redirect'
+    await expectLive(/跨域或重定向.*改为边播边转/,1)
     mode='lateGate'
     await p.locator('#start').evaluate(b=>b.click())
     await p.getByRole('status').filter({hasText:'播放信息标记为试看'}).waitFor({timeout:20000})
@@ -230,9 +257,10 @@ try{
     assert.doesNotMatch(await p.innerText('body'),/private-fixture|charset|https:|test\.mp4/)
     mode='redirect'
     await start()
-    await wait()
-    assert.match(await status(),/访问限制/)
+    await p.waitForFunction(()=>document.querySelector('#source').innerText.includes('需要播放'))
+    assert.match(await p.innerText('#diagnosis'),/跨域或重定向.*改为边播边转/)
     assert.match(await p.innerText('#diagnosis'),/端口：443 · HTTP 状态码：未取得 · 媒体类型：未取得$/)
+    await p.locator('#cancel').evaluate(b=>b.click())
     mode='normal'
     await start()
     await p.locator('#cancel').evaluate(b=>b.click())

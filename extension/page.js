@@ -26,7 +26,7 @@ const reasons={
   login:'检测到登录弹层',verify:'检测到安全验证弹层',trial:'播放器显示试看提示',
   purchase:'播放器显示付费观看提示',member:'播放器显示会员观看限制',support:'播放器显示充电专属提示',
   metadata:'无法核实当前播放信息',duration:'播放信息与播放器时长不符',
-  unavailable:'未取得当前音轨响应状态',refused:'当前音轨请求被拒绝（401 或 403）',
+  refused:'当前音轨请求被拒绝（401 或 403）',
   resource:'当前音轨响应状态异常（非 200 或 206）'
 }
 function visible(el){
@@ -178,7 +178,7 @@ chrome.runtime.onConnect.addListener(async port=>{
       try{
         indexState.duration=v.duration
         reply=await biliReader.read(audioUrl,m.range,total,controller.signal,indexState)
-      }catch{reply={failure:'network'}}
+      }catch{reply={failure:'invalid'}}
       pending=false
       if(!running || !valid()) return invalidate()
       if(blocked()) return
@@ -189,12 +189,17 @@ chrome.runtime.onConnect.addListener(async port=>{
     }
     if(m.prepare){
       // A gate can appear while fast mode is decoding. Recheck before playing.
-      if(audioUrl && bili){
-        const latest=await chrome.runtime.sendMessage('playback').catch(()=>null)
+      if(bili){
+        const latest=await chrome.runtime.sendMessage('playback').catch(()=>({blocked:'metadata'}))
         if(!running || !valid() || blocked()) return
         if(latest?.blocked) return deny(latest.blocked)
-        if(latest?.url!==audioUrl || !Number.isFinite(latest.duration)) return deny('metadata')
-        if(Math.abs(latest.duration-v.duration)>1) return deny('duration')
+        if((info && !latest) || (latest && !Number.isFinite(latest.duration))) return deny('metadata')
+        if(latest && Math.abs(latest.duration-v.duration)>1) return deny('duration')
+        if(audioUrl){
+          if(latest?.url!==audioUrl && latest?.missing!=='unavailable') return deny('metadata')
+          const status=performance.getEntriesByName(audioUrl,'resource').at(-1)?.responseStatus
+          if([401,403].includes(status)) return deny('refused')
+        }
       }
       indexState=null
       controller.abort()
@@ -270,8 +275,8 @@ chrome.runtime.onConnect.addListener(async port=>{
       const candidate=Number.isFinite(info?.duration)?info.url:null
       if(biliReader.accepts(candidate)){
         const status=performance.getEntriesByName(candidate,'resource').at(-1)?.responseStatus
-        if(!status) return deny('unavailable')
         if([401,403].includes(status)) return deny('refused')
+        if(!status) return send({prepare:true,platform:'bili',missing:'unavailable',duration:v.duration,position:v.currentTime})
         if(![200,206].includes(status)) return deny('resource')
         audioUrl=candidate
         indexState.pageDuration=info.duration

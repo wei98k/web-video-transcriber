@@ -97,6 +97,8 @@ function source(url,j){
       if(Number.isInteger(msg.status)&&msg.status>=100&&msg.status<=599) info.status=msg.status
       if(knownTypes.has(msg.type)) info.type=msg.type
       if(msg.failure){
+        if(msg.failure==='network' && msg.status==null)
+          throw new NetworkFallback('页面读取失败（网络、跨域或重定向）')
         if(msg.status==null || msg.status===206){
           if(msg.failure==='timeout') throw new NetworkFallback('音轨读取超时')
           if(msg.failure==='offline') throw new NetworkFallback('浏览器处于离线状态')
@@ -105,7 +107,7 @@ function source(url,j){
         if(msg.failure==='temporary' && temporary(msg.status)) throw new NetworkFallback('媒体服务暂时不可用（HTTP '+msg.status+'）')
         if([401,403].includes(msg.status)) throw new MediaStop('媒体请求被拒绝（HTTP '+msg.status+'）')
         const reasons={status:'页面请求未获有效分段响应',source:'媒体来源或类型不符',
-          network:'页面读取失败（网络、跨域或重定向）',range:'返回的分段范围或总长度不符',
+          range:'返回的分段范围或总长度不符',
           unavailable:'未取得分段范围（服务器未提供或跨域不可见）',
           index:'分段范围不可见且 MP4 索引或音频片段未通过校验',
           initLayout:'MP4 初始化布局未通过校验（ftyp/moov/sidx）',
@@ -154,7 +156,7 @@ function source(url,j){
         if(timeout.aborted || error?.name==='TimeoutError') throw new NetworkFallback('音轨读取超时')
         if(navigator.onLine===false) throw new NetworkFallback('浏览器处于离线状态')
         // Fetch does not distinguish a forbidden redirect from a network failure.
-        throw new MediaStop('访问限制、网络错误或重定向，无法确认来源')
+        throw new NetworkFallback('媒体读取失败（网络、跨域或重定向）')
       })
     if(Number.isInteger(res.status) && res.status>=100 && res.status<=599) info.status=res.status
     const mime=res.headers.get('content-type')?.split(';',1)[0].trim().toLowerCase()
