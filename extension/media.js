@@ -11,7 +11,9 @@ export function allowed(url,platform){
         u.pathname.includes('/video/'))
   }catch{return false}
 }
-export const restricted='访问限制、重定向或媒体来源无法确认，已停止'
+export class MediaStop extends Error {
+  constructor(reason){super('快速模式 · '+reason+'，已停止')}
+}
 function source(url,j){
   let size,recent
   const chunk=512*1024
@@ -21,16 +23,18 @@ function source(url,j){
       headers:{Range:'bytes='+start+'-'+last},redirect:'error',credentials:'omit',
       cache:'no-store',referrerPolicy:'no-referrer'}).catch(()=>{
         // Fetch does not distinguish a forbidden redirect from a network failure.
-        throw Error(restricted)
+        throw new MediaStop('访问限制、网络错误或重定向，无法确认来源')
       })
     if(res.status===200 && /^(audio|video)\//i.test(res.headers.get('content-type'))) throw Error('range')
-    if(res.status!==206 || res.url!==url || res.redirected ||
-        !/^(audio\/|video\/|application\/octet-stream)/i.test(res.headers.get('content-type'))) throw Error(restricted)
+    if(res.status!==206) throw new MediaStop('媒体请求未获有效分段响应（HTTP '+res.status+'）')
+    if(res.url!==url || res.redirected) throw new MediaStop('媒体地址发生变化')
+    if(!/^(audio\/|video\/|application\/octet-stream)/i.test(res.headers.get('content-type')))
+      throw new MediaStop('响应不是支持的媒体类型')
     const match=/^bytes (\d+)-(\d+)\/(\d+)$/.exec(res.headers.get('content-range'))
     size??=Number(match?.[3])
     const length=Math.min(size-start,chunk)
     if(!match||!Number.isSafeInteger(size)||size>2**34||size<=start||+match[1]!==start||
-      +match[2]!==start+length-1||+match[3]!==size) throw Error(restricted)
+      +match[2]!==start+length-1||+match[3]!==size) throw new MediaStop('媒体分段范围不一致')
     const bytes=new Uint8Array(length),reader=res.body.getReader()
     let pos=0
     while(true){
@@ -40,7 +44,7 @@ function source(url,j){
       pos+=value.length
     }
     if(pos!==length) throw Error('short read')
-    if(protectedBox(bytes)) throw Error(restricted)
+    if(protectedBox(bytes)) throw new MediaStop('检测到受保护媒体')
     recent={offset:start,block:bytes}
     return recent
   }
@@ -57,7 +61,7 @@ function source(url,j){
         bytes.set(part,p-start)
         p+=part.length
       }
-      if(protectedBox(bytes)) throw Error(restricted)
+      if(protectedBox(bytes)) throw new MediaStop('检测到受保护媒体')
       return bytes
     }
   })
@@ -88,7 +92,7 @@ export async function decode(j,url,send){
     const track=await input.getPrimaryAudioTrack()
     if(!track || !await track.canDecode()) throw Error('codec')
     const duration=await track.computeDuration()
-    if(!Number.isFinite(duration)||Math.abs(duration-j.duration)>1) throw Error(restricted)
+    if(!Number.isFinite(duration)||Math.abs(duration-j.duration)>1) throw new MediaStop('音轨时长与当前视频不符')
     let rate,chunk,used=0,time=0
     async function flush(){
       const ctx=new OfflineAudioContext(1,Math.round(used*16000/rate),16000)

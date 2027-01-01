@@ -3,7 +3,19 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import {clock,format,group} from './extension/core.js'
-import {allowed,protectedBox} from './extension/media.js'
+import {allowed,protectedBox,decode,MediaStop} from './extension/media.js'
+test('media refusals remain terminal and never echo the source',async t=>{
+  const url='https://mock.bilivideo.com/123-1.m4s?private=fixture'
+  const job={platform:'bili',controller:new AbortController()}
+  const fetch=t.mock.method(globalThis,'fetch',async()=>new Response(null,{status:403}))
+  for(const reason of [/HTTP 403/,/重定向/,/分段范围/]){
+    await assert.rejects(decode(job,url,()=>assert.fail()),e=>
+      e instanceof MediaStop && reason.test(e.message) && !e.message.includes('private'))
+    if(fetch.mock.callCount()===1) fetch.mock.mockImplementation(async()=>{throw Error(url)})
+    else fetch.mock.mockImplementation(async()=>({status:206,url,headers:new Headers({'content-type':'video/mp4'})}))
+  }
+  assert.equal(fetch.mock.callCount(),3)
+})
 import './extension/signal.js'
 
 test('strict media origins and paths',()=>{

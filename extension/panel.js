@@ -1,5 +1,5 @@
 import {clock,format} from './core.js'
-import {allowed,decode,restricted} from './media.js'
+import {allowed,decode,MediaStop} from './media.js'
 const $=s=>document.querySelector(s)
 const player=$('video'), status=$('[role=status]'), progress=$('progress')
 let job
@@ -88,7 +88,8 @@ async function fast(j,w){
   }catch(e){
     if(!j.busy) return
     j.controller.abort()
-    if(e.message===restricted || /encrypt|drm|protect/i.test(e.message)) return reset(restricted)
+    if(e instanceof MediaStop) return reset(e.message)
+    if(/encrypt|drm|protect/i.test(e.message)) return reset('检测到受保护媒体，已停止')
     w.terminate()
     $('article').replaceChildren()
     j.rows=[]
