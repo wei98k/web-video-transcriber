@@ -8,6 +8,8 @@ YouTube: open www.youtube.com/watch?v=… or /shorts/… directly and click 转�
 
 TikTok: www.tiktok.com/@creator/video/numericID detail pages only. Showing tracks or visible player subtitles first, otherwise real-time local captureStream with tabCapture fallback. No home, profile or live routes.
 
+Xiaohongshu: www.xiaohongshu.com/explore/noteID and /discovery/item/noteID video notes with a visible detail player only. No photo notes or home feed. Same captions and real-time audio options as TikTok.
+
 ## Install from GitHub
 
 With access to the [private repository](https://github.com/wei98k/web-video-transcriber), select Code → Download ZIP and extract. Open `chrome://extensions`, enable Developer mode, click Load unpacked and select **extension** (contains manifest.json), not the repository root. Keep the folder in place. No build, keys or first-run downloads. Reload the extension and refresh open video pages after updating.

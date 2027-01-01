@@ -1,6 +1,7 @@
 function current() {
   if(!videoPage()) return
   return [...document.querySelectorAll('video')].filter(v=>{
+    if(site?.detail && (!v.closest(site.detail) || v.closest('.feeds-container,.recommend-list,.note-item'))) return false
     const r=v.getBoundingClientRect()
     return r.width>120 && r.height>80 && r.bottom>0 && r.top<innerHeight &&
       r.left<innerWidth && r.right>0 && v.currentSrc && (!site || visible(v))
@@ -12,7 +13,8 @@ const playerSelector=site?.player??'#bilibili-player,.bpx-player-container,xg-pl
 const playerFor=v=>v.closest(playerSelector)??(site?v.parentElement:null)
 const verifyModal='.geetest_panel,.geetest_box,.captcha-verify-container,#captcha_container'+
   (site?',#captcha-verify-container,[data-e2e="captcha"]':'')
-const loginModal='.bili-mini-login,.login-modal,.login-dialog,.login-panel-popover,.login-pannel-popover,[data-e2e="login-modal"]'
+const loginModal='.bili-mini-login,.login-modal,.login-dialog,.login-panel-popover,.login-pannel-popover,[data-e2e="login-modal"]'+
+  (site?',.login-container,.login-modal-wrapper,.login-modal-container':'')
 const modalSelector=[verifyModal,loginModal,'.bili-mini-mask','dialog[open]','[role="dialog"]',
   '[role="alertdialog"]','[aria-modal="true"]',
   ...(site?['[data-e2e="login-container"]','[data-e2e="video-unavailable"]','[data-e2e="age-gate"]']:[])].join(',')
@@ -69,7 +71,7 @@ function layerReason(layer,inPlayer){
 }
 function restriction(v){
   if(v.mediaKeys || protectedMedia.has(v)) return 'encrypted'
-  const player=playerFor(v)
+  const player=(site?.detail && v.closest(site.detail)) || playerFor(v)
   if(site){
     if(v.duration===Infinity || player?.matches(site.live) ||
       [...player?.querySelectorAll(site.live)??[]].some(visible)) return 'live'
@@ -309,7 +311,7 @@ chrome.runtime.onConnect.addListener(async port=>{
   } else {
     const player=playerFor(v)
     const line=()=>[...(player?.querySelectorAll(site?.captions??'.bpx-player-subtitle-panel-text,.subtitle-item-text,xg-text-track') || [])]
-      .filter(visible)
+      .filter(el=>site?visible(el):el.getClientRects().length && getComputedStyle(el).visibility==='visible')
       .map(el=>el.innerText.trim()).filter(Boolean).join(' ')
     if(line()){
       overlay=line

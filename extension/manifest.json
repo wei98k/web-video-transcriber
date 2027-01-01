@@ -13,7 +13,8 @@
     "js":["signal.js","indexed.js","bili.js","sites.js","page.js"]
   },{
     "matches":["https://www.youtube.com/watch?v=*","https://www.youtube.com/watch?*&v=*","https://www.youtube.com/shorts/*",
-      "https://www.tiktok.com/@*/video/*"],
+      "https://www.tiktok.com/@*/video/*",
+      "https://www.xiaohongshu.com/explore/*","https://www.xiaohongshu.com/discovery/item/*"],
     "js":["signal.js","sites.js","page.js"]
   }],
   "content_security_policy": {

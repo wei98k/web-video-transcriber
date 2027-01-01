@@ -15,6 +15,7 @@ try{
   const sw=c.serviceWorkers()[0]??await c.waitForEvent('serviceworker',{timeout:10000})
   const root=sw.url().split('/background')[0]
   const cases={
+    xhs:['www.xiaohongshu.com','/explore/1234567890abcdef12345678','/discovery/item/1234567890abcdef12345679','note-container','video-subtitle'],
     tiktok:['www.tiktok.com','/@sample/video/123456789','/@sample/video/987654321','DivVideoContainer','DivSubtitle'],
     youtube:['www.youtube.com','/watch?v=abcdefghijk','/shorts/xyz12345678','html5-video-player','ytp-caption-segment'],
   }
@@ -34,11 +35,12 @@ try{
   await c.route('**/*',route=>{
     const r=route.request()
     if(r.url().startsWith(root+'/')) return route.continue()
-    if(r.method()==='GET' && r.resourceType()==='document' && r.url().startsWith(origin+'/'))
+    if(r.method()==='GET' && r.resourceType()==='document' && new URL(r.url()).hostname===host)
       return route.fulfill({contentType:'text/html; charset=utf-8',body:
         '<div class="'+player+'"><video width="600" height="340" src="/fixture.mp4"></video>'+
         '<div class="'+caption+'">sample caption</div><div role="alert"></div></div>'})
-    if(r.method()==='GET' && r.resourceType()==='media' && r.url()===origin+'/fixture.mp4')
+    if(r.method()==='GET' && r.resourceType()==='media' &&
+      [origin+'/fixture.mp4',origin+':8443/fixture.mp4'].includes(r.url()))
       return route.fulfill({contentType:'video/mp4',body:media})
     errors.push(r.resourceType())
     return route.abort()
@@ -82,7 +84,17 @@ try{
       console.log(name,type,lines.length,Buffer.byteLength(raw))
     }
   }
+  await v.goto(origin+':8443'+path)
+  await v.waitForTimeout(650)
+  assert.equal(await v.locator('button:visible').count(),0)
+  if(name==='youtube') await load('/watch?list=fixture&v=abcdefghijk')
   await load(path)
+  if(name==='xhs'){
+    await v.locator('.note-container').evaluate(el=>el.className='note-item')
+    await v.waitForSelector('button',{state:'hidden',timeout:2000})
+    await v.locator('.note-item').evaluate(el=>el.className='note-container')
+    await v.waitForSelector('button',{timeout:2000})
+  }
   await v.evaluate(()=>{
     const track=document.querySelector('video').addTextTrack('captions')
     track.mode='showing'
@@ -134,6 +146,14 @@ try{
   if(name==='youtube'){
     await start()
     await status('授权标签页声音')
+    await p.evaluate(()=>{
+      chrome.tabCapture.getMediaStreamId=()=>new Promise((_,reject)=>window.rejectOld=reject)
+    })
+    await start()
+    await p.waitForFunction(()=>!!window.rejectOld)
+    await v.evaluate(url=>history.pushState({},'',url),path)
+    await status('切换后')
+    await empty()
     // Simulate only browser capture APIs; Web Audio, model and downloads are real.
     await p.evaluate(async bytes=>{
       const ctx=new AudioContext()
@@ -149,6 +169,10 @@ try{
     },Array.from(media))
   }
   await start()
+  if(name==='youtube'){
+    await status('加载本地模型')
+    await p.evaluate(()=>window.rejectOld(Error()))
+  }
   await status('完成 100%')
   assert.match(await p.innerText('#source'),name==='youtube'?/标签页全部声音/:/播放器音频/)
   await exports(/weather|park|window|book/i)

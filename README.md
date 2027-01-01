@@ -8,6 +8,8 @@ YouTube：直接打开 www.youtube.com/watch?v=… 或 /shorts/…，点「转�
 
 TikTok：仅 www.tiktok.com/@作者/video/数字ID 详情页。原生字幕或播放器可见字幕优先，否则本地边播边转（captureStream，失败再尝试 tabCapture）。不匹配首页、作者页或直播页。
 
+小红书：仅 www.xiaohongshu.com/explore/笔记ID 和 /discovery/item/笔记ID 的视频笔记。需有可见详情播放器，不支持图文和首页流。优先字幕，否则本地实时取声，方式同 TikTok。
+
 ## 手动安装
 
 1. 有仓库访问权限的用户打开 [GitHub 仓库](https://github.com/wei98k/web-video-transcriber)，点 Code → Download ZIP，解压。也可直接使用检出的代码。

@@ -1,5 +1,24 @@
 # 验收记录 / Verification
 
+## 小红书与三站最终复核（仅隔离）
+
+用下文的英文样本分别执行：
+
+~~~sh
+pnpm exec node sites.mjs .qa/short.mp4 youtube
+pnpm exec node sites.mjs .qa/short.mp4 tiktok
+pnpm exec node sites.mjs .qa/short.mp4 xhs
+~~~
+
+小红书 explore 与 discovery/item 模拟视频笔记、排除普通推荐卡、原生字幕优先、可见字幕记录和实际 captureStream 本地识别通过。三站都验证 8443 不显示按钮、取消、切换 URL、同址替换播放器、重载媒体、登录/年龄/验证/会员/付费/DRM/直播提示和 encrypted 事件清空。YouTube 额外覆盖 v 非首参数、旧取声授权异步失败不影响新任务。最终三站均从临时下载读回原生轨一段（TXT/SRT 12/44 字节）、实时两段（96/161 字节），文字、序号、时间格式、顺序、正时长通过；实时分段和首尾收音可能随时序变化，非准确率验收。未见额外外部路由请求或页面 WebSocket，不是完整网络审计。各临时上下文关闭并断言零剩余页。未使用用户 Chrome、未重载、未验收线上页面、真实限制或标签页成功授权。
+
+相对 b9c1c1f，仅新增静态内容脚本匹配，用于页面按钮、检查当前播放器及读取已有字幕、监听换片和实时取声：
+
+- https://www.youtube.com/watch?v=* 与 https://www.youtube.com/watch?*&v=*：普通视频，分别覆盖首参数和后续参数；https://www.youtube.com/shorts/*：短片。
+- https://www.tiktok.com/@*/video/*：作者视频详情。
+- https://www.xiaohongshu.com/explore/*：笔记详情；https://www.xiaohongshu.com/discovery/item/*：分享详情。图文与视频共用路径，脚本运行时还需检查 ID、播放器和可见性。
+- permissions、host_permissions、CSP、媒体域及端口不变。原有脚本组增加本地 sites.js；新组仅 signal.js、sites.js、page.js。路径匹配不等于浏览器权限提示会精确到路径。未注入的首页 SPA 跳转须刷新详情页；未提供可见标记或复用同一 URL、播放器和媒体且无切换事件的场景无法可靠识别。
+
 ## TikTok（隔离）
 
 pnpm exec node sites.mjs .qa/short.mp4 tiktok。沿用 YouTube 的隔离场景与限制检查，增加同 URL 下隐藏旧播放器并替换视频，确认任务和旧稿清空。原生轨与屏幕字幕、换片、取消、保护均通过；真实 captureStream 处理本地合成音频并完成识别，读回 TXT 96 字节、SRT 128 字节，逐段核对通过。未验证 TikTok 实际布局、跨域音频或标签页授权。原有 isolated.mjs 的 large.mp4 bili、indexed-aac.mp4 indexed 和 short.mp4 regress 三组均通过。

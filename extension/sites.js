@@ -1,4 +1,11 @@
 const sites={
+  'www.xiaohongshu.com':{
+    accepts:({pathname})=>/^\/(?:explore|discovery\/item)\/[a-f0-9]{24}\/?$/i.test(pathname),
+    player:'.note-container,#noteContainer,.note-detail-mask,.player-container,.xgplayer,xg-player',
+    captions:'xg-text-track,.subtitle-item-text,.video-subtitle,.xgplayer-subtitle',
+    live:'.live-badge,.live-player',
+    detail:'.note-container,#noteContainer,.note-detail-mask,.player-container'
+  },
   'www.tiktok.com':{
     accepts:({pathname})=>/^\/@[\w.-]+\/video\/\d+\/?$/.test(pathname),
     player:'[data-e2e="browse-video"],[data-e2e="feed-video"],[class*="DivVideoContainer"],.xgplayer',
