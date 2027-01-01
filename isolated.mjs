@@ -47,8 +47,9 @@ try{
     counts[key]??={requests:0,bytes:0}
     counts[key].requests++
     counts[key].bytes+=body.length
-    return route.fulfill({status:206,contentType:'video/mp4',body,headers:{
-      'Access-Control-Allow-Origin':'*','Accept-Ranges':'bytes','Content-Range':'bytes '+a+'-'+last+'/'+media.length}})
+    const dash=bili && r.resourceType()==='fetch'
+    return route.fulfill({status:206,contentType:dash?'application/mp4; codecs=opus':'video/mp4',body,headers:{
+      'Access-Control-Allow-Origin':'*','Accept-Ranges':'bytes','Content-Range':(dash?'Bytes ':'bytes ')+a+'-'+last+'/'+media.length}})
   })
   async function open(){
     const next=c.waitForEvent('page')

@@ -18,6 +18,23 @@ test('media refusals remain terminal and never echo the source',async t=>{
 })
 import './extension/signal.js'
 
+test('unknown hosts and ports do not fetch; non-media or shifted ranges stop without retry',async t=>{
+  const job={platform:'bili',controller:new AbortController()}
+  const fetch=t.mock.method(globalThis,'fetch',async()=>assert.fail())
+  for(const url of ['https://mock.bilivideo.cn/123-1.m4s','https://mock.bilivideo.com:8443/123-1.m4s'])
+    await assert.rejects(decode(job,url,()=>assert.fail()),/unsupported/)
+  assert.equal(fetch.mock.callCount(),0)
+  const url='https://mock.bilivideo.com/123-1.m4s'
+  for(const [type,reason] of [['application/octet-stream-fake',/媒体类型/],['text/html',/媒体类型/],
+    ['application/mp4',/分段范围/],['audio/mp4',/分段范围/]]){
+    fetch.mock.mockImplementation(async()=>({url,status:206,headers:new Headers({
+      'content-type':type,'content-range':'Bytes 1-10/11'
+    })}))
+    await assert.rejects(decode(job,url,()=>assert.fail()),e=>e instanceof MediaStop && reason.test(e.message))
+  }
+  assert.equal(fetch.mock.callCount(),4)
+})
+
 test('strict media origins and paths',()=>{
   assert(allowed('https://a.bilivideo.com/123-1.m4s?x=1','bili'))
   assert(allowed('https://a.b.douyinvod.com/video/a','douyin'))

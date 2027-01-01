@@ -28,9 +28,11 @@ function source(url,j){
     if(res.status===200 && /^(audio|video)\//i.test(res.headers.get('content-type'))) throw Error('range')
     if(res.status!==206) throw new MediaStop('媒体请求未获有效分段响应（HTTP '+res.status+'）')
     if(res.url!==url || res.redirected) throw new MediaStop('媒体地址发生变化')
-    if(!/^(audio\/|video\/|application\/octet-stream)/i.test(res.headers.get('content-type')))
+    const mime=res.headers.get('content-type')?.split(';',1)[0].trim().toLowerCase()
+    if(!/^(?:audio|video)\/[a-z0-9.+_-]+$/.test(mime) &&
+        mime!=='application/mp4' && mime!=='application/octet-stream')
       throw new MediaStop('响应不是支持的媒体类型')
-    const match=/^bytes (\d+)-(\d+)\/(\d+)$/.exec(res.headers.get('content-range'))
+    const match=/^bytes (\d+)-(\d+)\/(\d+)$/i.exec(res.headers.get('content-range'))
     size??=Number(match?.[3])
     const length=Math.min(size-start,chunk)
     if(!match||!Number.isSafeInteger(size)||size>2**34||size<=start||+match[1]!==start||
