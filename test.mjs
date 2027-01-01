@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
-import {clock,format,group} from './extension/core.js'
+import {clock,format,group,estimate} from './extension/core.js'
 import {allowed,protectedBox,decode,MediaStop,mediaDetails,preflightIssue} from './extension/media.js'
 test('preflight gives fixed reasons without disclosing untrusted addresses',()=>{
   for(const [url,reason] of [[null,/未取得/],['blob:https://secret.invalid/id',/blob/],
@@ -44,6 +44,26 @@ test('media refusals remain terminal and never echo the source',async t=>{
 })
 import './extension/signal.js'
 import './extension/bili.js'
+
+test('unavailable, malformed and mismatched ranges stop before reading media',async t=>{
+  const url='https://mock.bilivideo.com/123-1.m4s'
+  const fetch=t.mock.method(globalThis,'fetch')
+  for(const [range,reason] of [[null,'unavailable'],['invalid','malformed'],['bytes 1-2/3','range']]){
+    const headers=new Headers({'content-type':'application/octet-stream'})
+    if(range!==null) headers.set('content-range',range)
+    fetch.mock.mockImplementation(async()=>({status:206,url,headers,get body(){assert.fail()}}))
+    assert.deepEqual(await biliReader.read(url,0,null,new AbortController().signal),
+      {failure:reason,status:206,type:'application/octet-stream'})
+  }
+  assert.equal(fetch.mock.callCount(),3)
+})
+
+test('live estimates round up without shifting transcript timestamps',()=>{
+  assert.equal(estimate(601.42),'00:10:02')
+  assert.equal(estimate(492.8),'00:08:13')
+  assert.equal(estimate(-.01),'00:00:00')
+  assert.equal(clock(492.8),'00:08:12')
+})
 
 test('page reader caps ranges and uses only anonymous native Range requests',async t=>{
   const url='https://mock.bilivideo.com/123-1.m4s'

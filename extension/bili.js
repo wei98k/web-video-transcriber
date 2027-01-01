@@ -23,8 +23,10 @@ globalThis.biliReader=(()=>{
     const fail=failure=>({failure,status,type})
     if(status!==206) return fail('status')
     if(res.url!==url || res.redirected || !types.has(type)) return fail('source')
-    const match=/^bytes (\d+)-(\d+)\/(\d+)$/i.exec(res.headers.get('content-range'))
-    if(!match) return fail('range')
+    const range=res.headers.get('content-range')
+    if(range===null) return fail('unavailable')
+    const match=/^bytes (\d+)-(\d+)\/(\d+)$/i.exec(range)
+    if(!match) return fail('malformed')
     const size=Number(match[3]),end=Math.min(size,last+1)
     if(!Number.isSafeInteger(size)||size>max||size<=start||(total!=null&&size!==total)||
       Number(match[1])!==start||Number(match[2])!==end-1) return fail('range')

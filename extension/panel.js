@@ -1,4 +1,4 @@
-import {clock,format} from './core.js'
+import {clock,format,estimate} from './core.js'
 import {preflightIssue,decode,MediaStop,mediaDetails} from './media.js'
 const $=s=>document.querySelector(s)
 const player=$('video'), status=$('[role=status]'), progress=$('progress')
@@ -69,13 +69,13 @@ function report(j,ratio){
   if(!Number.isFinite(ratio)||ratio<=0) return
   progress.value=Math.min(.99,ratio)
   const eta=j.live?(1-ratio)*j.duration:(performance.now()-j.started)/1000*(1/ratio-1)
-  status.textContent=(j.paused?'已暂停 · ':'')+Math.floor(progress.value*100)+'% · 预计剩余 '+clock(eta)
+  status.textContent=(j.paused?'已暂停 · ':'')+Math.floor(progress.value*100)+'% · 预计剩余 '+estimate(eta)
 }
 function realtime(j,overlay=false){
   j.live=true
   j.fast=null
   j.paused=true
-  j.estimate=' · 需要播放，约等于视频时长 · 预计用时 '+clock(j.rewind?j.duration:Math.max(0,j.duration-j.position))
+  j.estimate=' · 需要播放，约等于视频时长 · 预计用时 '+estimate(j.rewind?j.duration:j.duration-j.position)
   $('#source').textContent=(overlay?'平台字幕 · 屏幕文字':'播放器音频 · tinyasr')+j.estimate
   status.textContent='正在准备边播边转…'
   j.port.postMessage({prepare:true,rewind:j.rewind})

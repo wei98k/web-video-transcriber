@@ -94,7 +94,9 @@ function source(url,j){
       if(knownTypes.has(msg.type)) info.type=msg.type
       if(msg.failure){
         const reasons={status:'页面请求未获有效分段响应',source:'媒体来源或类型不符',
-          network:'页面读取失败（网络、跨域或重定向）',range:'分段范围不符或浏览器未开放范围信息',
+          network:'页面读取失败（网络、跨域或重定向）',range:'返回的分段范围或总长度不符',
+          unavailable:'未取得分段范围（服务器未提供或跨域不可见）',
+          malformed:'返回的分段范围格式无效',
           length:'分段大小不符'}
         throw new MediaStop(Object.hasOwn(reasons,msg.failure)?reasons[msg.failure]:'页面请求无效')
       }

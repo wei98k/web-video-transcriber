@@ -5,6 +5,10 @@ export function clock(t, srt = false) {
     (srt ? ',' + String(n%1000).padStart(3,'0') : '')
 }
 
+export function estimate(seconds) {
+  return clock(Math.ceil(Math.max(0,seconds)))
+}
+
 export function format(rows, srt = false) {
   return rows.map(({start,end,text}, i) => srt
     ? (i+1)+'\n'+clock(start,true)+' --> '+clock(Math.max(end,start+.01),true)+'\n'+text.trim().replace(/\s*\n+\s*/g,' ')
