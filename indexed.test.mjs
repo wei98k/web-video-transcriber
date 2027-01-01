@@ -41,6 +41,40 @@ test('whole validated segments cover the reference file, including a split mdat'
   assert.equal(pos,file.length)
   assert.equal(fetch.mock.callCount(),2)
 })
+test('only bounded zero padding between init boxes preserves all indexed boundaries',()=>{
+  for(const name of ['moov','sidx']){
+    const at=file.indexOf(name)-4
+    const insert=padding=>Buffer.concat([file.subarray(0,at),padding,file.subarray(at)])
+    const free=Buffer.from([0,0,0,12,102,114,101,101,0,0,0,0])
+    const padded=insert(free)
+    const parsed=audioIndex.parse(padded,duration)
+    assert.equal(parsed.size,padded.length)
+    assert.equal(parsed.init,index.init+free.length)
+    for(const part of parsed.parts) audioIndex.verify(padded.subarray(part.start,part.end),parsed,part)
+    assert.equal(parsed.checked.size,index.parts.length)
+    const oversized=Buffer.concat([free,Buffer.alloc(4096)])
+    oversized.writeUInt32BE(oversized.length)
+    const protectedBox=Buffer.from(free)
+    protectedBox.write('pssh',4)
+    for(const bad of [oversized,protectedBox,Buffer.concat([free,free]),free.subarray(0,9)]){
+      assert.throws(()=>audioIndex.parse(insert(bad),duration))
+    }
+    free[11]=1
+    assert.throws(()=>audioIndex.parse(insert(free),duration))
+  }
+})
+test('failed checks expose only a fixed stage, status and media type',async t=>{
+  let field,offset
+  mock(t,r=>{r.bytes[r.bytes.indexOf(field)+offset]^=1})
+  for(const [name,delta,failure] of [['ftyp',0,'initLayout'],['soun',0,'initTrack'],
+    ['Opus',0,'initCodec'],['sidx',11,'sidxTrack'],['mfhd',11,'fragmentSequence'],
+    ['tfdt',15,'fragmentTime'],['tfhd',11,'fragmentHeader'],['trun',15,'fragmentRun']]){
+    field=name
+    offset=delta
+    const reply=await biliReader.read(url,0,null,signal,{duration})
+    assert.deepEqual(reply,{failure,status:206,type:'application/octet-stream'})
+  }
+})
 test('reject bad init, external data, encrypted tracks, nested or broken index and duration drift',()=>{
   for(const [name,delta] of [['ftyp',0],['moov',0],['soun',0],['url ',7],['Opus',0],
     ['sidx',0],['sidx',11],['sidx',15],['sidx',31],['sidx',35],['sidx',36]]){
@@ -109,7 +143,7 @@ test('short initial response must end exactly at the complete last reference',as
   assert.equal((await read()).failure,'length')
   input=Buffer.from(short)
   input[input.indexOf('mdat')-1]^=1
-  assert.equal((await read()).failure,'index')
+  assert.equal((await read()).failure,'fragmentLayout')
 })
 test('a visible contradictory header on a later request remains terminal',async t=>{
   mock(t,(r,start)=>{if(start) r.headers.set('content-range','bytes 0-0/1')})

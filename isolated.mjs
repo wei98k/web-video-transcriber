@@ -113,7 +113,7 @@ try{
   if(await v.locator('video').evaluate(x=>x.duration===3000)) assert.match(text,/00:49:/)
   if(bili){
     if(media.length>524288) assert(counts.fetch.bytes>524289)
-    for(const [key,pattern] of [[indexed?'corrupt':'opaque',/索引或音频片段/],['refused',/403/],['redirect',/跨域|重定向/]]){
+    for(const [key,pattern] of [[indexed?'corrupt':'opaque',indexed?/mfhd/:/初始化布局/],['refused',/403/],['redirect',/跨域|重定向/]]){
       mode=key
       await p.locator('#start').evaluate(b=>b.click())
       await p.waitForSelector('#diagnosis',{timeout:20000})

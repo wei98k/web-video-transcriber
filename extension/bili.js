@@ -64,12 +64,13 @@ globalThis.biliReader=(()=>{
       if(raw.length!==end-start) return fail('length')
       return {status,type,size,data:btoa(raw)}
     }
+    const audit={stage:'index'}
     try{
       raw=prefix+raw
       const bytes=Uint8Array.from(raw,c=>c.charCodeAt(0))
       const initial=!state.index
       if(initial){
-        const index=audioIndex.parse(bytes,state.duration)
+        const index=audioIndex.parse(bytes,state.duration,audit)
         // A short initial response is valid only if it contains the complete
         // indexed track, including the final verified mdat, with no extra bytes.
         if(raw.length!==Math.min(index.size,block)) return fail('length')
@@ -83,7 +84,7 @@ globalThis.biliReader=(()=>{
       for(let i=first;i<index.parts.length;i++){
         const part=index.parts[i]
         if(part.end>base+bytes.length) break
-        audioIndex.verify(bytes.subarray(part.start-base,part.end-base),index,part)
+        audioIndex.verify(bytes.subarray(part.start-base,part.end-base),index,part,audit)
         limit=part.end-base
       }
       if(initial){
@@ -95,7 +96,7 @@ globalThis.biliReader=(()=>{
       if(limit<=offset) return fail('index')
       return {status,type,size:index.size,indexed:true,complete:index.checked.size===index.parts.length,
         data:btoa(raw.slice(offset,limit))}
-    }catch{return fail('index')}
+    }catch{return fail(audit.stage)}
   }
   return {read,accepts}
 })()

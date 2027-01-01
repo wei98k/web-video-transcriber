@@ -35,11 +35,26 @@ globalThis.audioIndex=(()=>{
     requireValid(body[0]<=1)
     return fields(body).u(body[0]?20:12)
   }
-  function parse(bytes,duration){
-    const file=box(bytes,0),movie=box(bytes,file.size)
-    const index=box(bytes,file.size+movie.size)
+  function parse(bytes,duration,audit={}){
+    audit.stage='initLayout'
+    let pos=0
+    function next(){
+      let b=box(bytes,pos)
+      pos+=b.size
+      // At most one small, empty padding box before moov or sidx.
+      if(b.name==='free'){
+        requireValid(b.size<=4096 && b.body.every(v=>v===0))
+        b=box(bytes,pos)
+        pos+=b.size
+      }
+      return b
+    }
+    const file=box(bytes,0)
+    pos=file.size
+    const movie=next(),index=next()
     requireValid(file.name==='ftyp' && file.size>=16 && file.size%4===0 &&
       movie.name==='moov' && index.name==='sidx')
+    audit.stage='initTrack'
     const moov=children(movie.body),trak=children(one(moov,'trak'))
     const mdia=children(one(trak,'mdia'))
     const mvhd=one(moov,'mvhd'),tkhd=one(trak,'tkhd'),mdhd=one(mdia,'mdhd')
@@ -56,6 +71,7 @@ globalThis.audioIndex=(()=>{
     const ref=box(dref,8)
     requireValid(fields(dref).u(4)===1 && ref.name==='url ' && ref.size===12 &&
       dref.length===20 && fields(ref.body).u(0)===1)
+    audit.stage='initTable'
     const table=children(one(minf,'stbl'))
     for(const name of ['stts','stsc','stco']){
       const entries=one(table,name)
@@ -63,22 +79,26 @@ globalThis.audioIndex=(()=>{
     }
     const samples=one(table,'stsz')
     requireValid(samples.length===12 && fields(samples).u(8)===0)
+    audit.stage='initCodec'
     const desc=one(table,'stsd'),entry=box(desc,8)
     requireValid(fields(desc).u(4)===1 && desc.length===8+entry.size && entry.body.length>=28 &&
       fields(entry.body).u(4)===1)
     const config=children(entry.body.subarray(28))
     requireValid((entry.name==='mp4a' && one(config,'esds').length>=8) ||
       (entry.name==='Opus' && one(config,'dOps').length>=11))
+    audit.stage='sidxTrack'
     const {u,wide}=fields(index.body)
     const version=index.body[0]
     requireValid(version<=1 && (u(0)&0xffffff)===0 && u(4)===id && u(8)===scale)
+    audit.stage='sidxOffset'
     // No gaps, external offsets or edit-time adjustment.
     requireValid(version ? wide(12)===0 && wide(20)===0 : u(12)===0 && u(16)===0)
+    audit.stage='sidxEntries'
     let p=version?28:20
     const count=u(p)
     p+=4
     requireValid(count>0 && count<=16384 && p+count*12===index.body.length)
-    const init=file.size+movie.size+index.size
+    const init=pos
     let size=init,time=0
     const parts=[]
     for(let i=0;i<count;i++,p+=12){
@@ -88,22 +108,29 @@ globalThis.audioIndex=(()=>{
       size+=length
       time+=ticks
     }
+    audit.stage='sidxDuration'
     requireValid(Number.isFinite(duration) && duration>0 && Math.abs(time/scale-duration)<=0.25)
+    audit.stage='index'
     return {id,init,size,parts,defaultDuration:trex(12),defaultSize:trex(16),checked:new Set()}
   }
-  function verify(bytes,index,part){
+  function verify(bytes,index,part,audit={}){
+    audit.stage='fragmentLayout'
     requireValid(bytes.length===part.end-part.start)
     const pair=children(bytes)
     requireValid(pair.length===2 && pair[0].name==='moof' && pair[1].name==='mdat')
     const moof=children(pair[0].body)
+    audit.stage='fragmentSequence'
     const sequence=one(moof,'mfhd')
     requireValid(moof.length===2 && sequence.length===8 && fields(sequence).u(0)===0 &&
       fields(sequence).u(4)===part.number)
+    audit.stage='fragmentTrack'
     const traf=children(one(moof,'traf'))
     requireValid(traf.length===3)
+    audit.stage='fragmentTime'
     const time=one(traf,'tfdt'),tfdt=fields(time)
     requireValid(time[0]<=1 && (tfdt.u(0)&0xffffff)===0 && time.length===(time[0]?12:8) &&
       (time[0]?tfdt.wide(4):tfdt.u(4))===part.time)
+    audit.stage='fragmentHeader'
     const header=one(traf,'tfhd'),h=fields(header).u,flags=h(0)
     requireValid(h(4)===index.id && !(flags & ~0x02003b))
     let pos=8
@@ -117,6 +144,7 @@ globalThis.audioIndex=(()=>{
     if(flags&16){size=h(pos);pos+=4}
     if(flags&32) pos+=4
     requireValid(pos===header.length)
+    audit.stage='fragmentRun'
     const run=one(traf,'trun'),r=fields(run).u,f=r(0),count=r(4)
     requireValid(!(f&~0x705) && (f&1) && count>0 && count<=65536 && r(8)===pair[0].size+8)
     pos=(f&4)?16:12
@@ -129,7 +157,9 @@ globalThis.audioIndex=(()=>{
       ticks+=duration
       length+=size
     }
+    audit.stage='fragmentTotals'
     requireValid(pos===run.length && ticks===part.ticks && length===pair[1].body.length)
+    audit.stage='index'
     index.checked.add(part.number)
   }
   return {parse,verify}
