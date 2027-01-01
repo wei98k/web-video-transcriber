@@ -1,0 +1,19 @@
+Web Video Transcriber
+Copyright 2027 wei98k. Apache License 2.0 (LICENSE).
+
+tinyasr by dkaraush and contributors
+https://github.com/dkaraush/tinyasr/tree/388ffb2eb7d3ba39d9c6b39272f2d6a47b1dc454
+Apache License 2.0 (LICENSE), including model files per upstream README.
+Unmodified web/tinyasr.wasm, models/zh.tzf.gz and models/en-ru-uk.tzf.gz.
+worker.js adapts web/index.html for a dedicated extension worker with
+packaged models, mono input, progress and timed segments.
+Upstream training attribution: YODAS v3 (ESPnet, CC BY 3.0)
+https://huggingface.co/datasets/espnet/yodas3 (per-source attribution).
+
+Silero VAD by Silero Team, MIT (SILERO-LICENSE.txt)
+https://github.com/snakers4/silero-vad
+Unmodified models/silero_vad.onnx.gz from the tinyasr revision above.
+
+Reference for tab audio routing: Chrome Extensions Samples by Google LLC,
+Apache License 2.0, https://github.com/GoogleChrome/chrome-extensions-samples/tree/main/functional-samples/sample.tabcapture-recorder
+No recorder or media export code is used.

@@ -1,0 +1,22 @@
+*{box-sizing:border-box}
+body{margin:0;background:linear-gradient(155deg,#e4efe6,transparent 420px),#faf9f4;color:#183c35;font:14px/1.65 "PingFang SC",sans-serif;min-height:100vh}
+header,nav,label,.bar{display:flex;align-items:center;gap:7px}
+header,main{max-width:680px;margin:auto;padding:18px}
+header,label{justify-content:space-between}
+header{padding-top:26px;padding-bottom:0}
+strong{font:700 29px "Songti SC",serif;letter-spacing:4px}
+span,#source,time{color:#39766a;font-size:12px;letter-spacing:1px}
+section{padding:16px;background:#ffffffcf;border:1px solid #ceded4;border-radius:15px}
+button,select{color:inherit;font:inherit;border:0;border-radius:8px;background:#e4eee9;cursor:pointer;padding:6px 9px}
+button:hover{background:#cfdfd6}
+.bar button{margin-top:14px;flex:1;padding:10px 5px}
+#start,#finish{background:#135947;color:white}
+progress,video{width:100%;accent-color:#247861;height:5px}
+video{height:120px;background:#183c35;margin-top:14px}
+p{margin:10px 0 0}
+nav{margin:24px 0 12px}
+nav button{font-size:12px}
+b{margin-right:auto}
+article button{background:transparent;text-align:left;display:block;width:100%;border-top:1px solid #dee5df;border-radius:0;padding:12px 5px;overflow-wrap:anywhere;font-size:16px}
+time{display:block;font-family:monospace}
+button:disabled{opacity:.55;cursor:default}

@@ -1,0 +1,8 @@
+{
+  "name": "web-video-transcriber",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@9.15.2",
+  "scripts": { "test": "node --test test.mjs" },
+  "devDependencies": { "playwright": "1.58.2" }
+}
