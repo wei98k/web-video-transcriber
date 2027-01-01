@@ -2,7 +2,7 @@
 
 [中文](README.md) | [Verification](VERIFICATION.md)
 
-Chrome desktop 116+, MV3, Simplified Chinese and English. Offline local-file recognition tested. Bilibili and Douyin integrations are experimental, not verified on live sites.
+Chrome desktop 116+, MV3, Simplified Chinese and English. Offline local-file recognition tested. Direct player capture was sampled on live Bilibili and Douyin videos, not tested end to end for full videos.
 
 ## Install from GitHub
 
