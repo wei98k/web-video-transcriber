@@ -10,9 +10,9 @@
   "background": {"service_worker":"background.js"},
   "content_scripts": [{
     "matches":["https://www.bilibili.com/*","https://www.douyin.com/*"],
-    "js":["signal.js","page.js"]
+    "js":["signal.js","bili.js","page.js"]
   }],
   "content_security_policy": {
-    "extension_pages":"default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; media-src blob:; object-src 'none'; connect-src 'self' https://*.bilivideo.com https://*.douyinvod.com"
+    "extension_pages":"default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; media-src blob:; object-src 'none'; connect-src 'self' https://*.douyinvod.com"
   }
 }

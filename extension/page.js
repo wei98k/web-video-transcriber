@@ -32,12 +32,15 @@ button.onclick=async e=>{
 }
 
 chrome.runtime.onConnect.addListener(async port=>{
-  if(port.name!=='listen' || port.sender?.url!==chrome.runtime.getURL('panel.html')) return
+  if(port.name!=='listen' || port.sender?.id!==chrome.runtime.id ||
+    port.sender.url!==chrome.runtime.getURL('panel.html') || window!==top) return
   const v=current()
   if(!v) return port.disconnect()
   const url=location.href, src=v.currentSrc
   let stream,ctx,timer,overlay,lastLine='',running=true
   let live=false,rewind=false,held=false
+  const controller=new AbortController()
+  let audioUrl,total,pending=false,sequence=0
   const send=d=>{if(running) port.postMessage(d)}
   const blocked=()=>v.mediaKeys || /试看|付费观看|付费解锁|会员专享|大会员观看|登录后观看|登录观看|登录后继续|登录解锁|扫码登录|验证码|安全验证|请完成验证|验证后继续|充电专属|购买本片|购买后观看/.test(document.body.innerText)
   function deny(){
@@ -48,6 +51,8 @@ chrome.runtime.onConnect.addListener(async port=>{
   v.addEventListener('encrypted',deny)
   function stop(){
     running=false
+    controller.abort()
+    audioUrl=null
     v.removeEventListener('encrypted',deny)
     if(held && valid()){held=false;v.play().catch(()=>{})}
     stream?.getTracks().forEach(t=>t.stop())
@@ -99,7 +104,27 @@ chrome.runtime.onConnect.addListener(async port=>{
     if(m.seek!=null && !running) v.currentTime=m.seek
     if(!running) return
     if(blocked()) return deny()
+    if(m.range!=null){
+      if(!audioUrl || pending || live || controller.signal.aborted ||
+        Object.keys(m).length!==2 || m.sequence!==sequence+1 ||
+        !Number.isSafeInteger(m.range) || m.range<0 || m.range>=(total??1)) return invalidate()
+      pending=true
+      sequence++
+      let reply
+      try{
+        reply=await biliReader.read(audioUrl,m.range,total,controller.signal)
+      }catch{reply={failure:'network'}}
+      pending=false
+      if(!running || !valid()) return invalidate()
+      if(blocked()) return deny()
+      if(reply.failure) controller.abort()
+      else total=reply.size
+      send({block:reply,sequence})
+      return
+    }
     if(m.prepare){
+      controller.abort()
+      audioUrl=null
       rewind=m.rewind===true
       await hold()
       if(!valid()||!running) return
@@ -161,11 +186,16 @@ chrome.runtime.onConnect.addListener(async port=>{
       .map(el=>el.innerText.trim()).filter(Boolean).join(' ')
     if(line()){
       overlay=line
-      send({overlay:true,duration:v.duration})
+      send({overlay:true,duration:v.duration,position:v.currentTime})
     } else if(!bili){
-      send({prepare:true,platform:'douyin',url:src,duration:v.duration})
+      send({prepare:true,platform:'douyin',url:src,duration:v.duration,position:v.currentTime})
     } else {
-      send({prepare:true,platform:'bili',url:Number.isFinite(info?.duration)?info.url:null,duration:v.duration})
+      const candidate=Number.isFinite(info?.duration)?info.url:null
+      if(biliReader.accepts(candidate)){
+        if(![200,206].includes(performance.getEntriesByName(candidate,'resource').at(-1)?.responseStatus)) return deny()
+        audioUrl=candidate
+      }
+      send({prepare:true,platform:'bili',url:candidate,duration:v.duration,position:v.currentTime})
     }
   }
 })

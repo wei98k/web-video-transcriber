@@ -28,16 +28,54 @@ const knownTypes=new Set(['audio/mp4','video/mp4','application/mp4','application
   'audio/webm','video/webm','audio/mpeg','audio/aac','audio/ogg','video/ogg','text/html',
   'application/json','text/plain','video/iso.segment','audio/iso.segment'])
 const missing='未取得'
+function pageBlock(j,start){
+  if(!j.port) throw new MediaStop('页面读取通道不可用')
+  const signal=j.controller.signal
+  const sequence=j.sequence=(j.sequence??0)+1
+  return new Promise((resolve,reject)=>{
+    const timer=setTimeout(cancel,20000)
+    function clear(){
+      clearTimeout(timer)
+      signal.removeEventListener('abort',cancel)
+      j.port.onMessage.removeListener(receive)
+    }
+    function cancel(){
+      clear()
+      reject(new MediaStop('页面读取中断或超时'))
+    }
+    function receive(message){
+      if(!message?.block) return
+      clear()
+      if(message.sequence!==sequence || Object.keys(message).length!==2) return cancel()
+      resolve(message.block)
+    }
+    if(signal.aborted) return cancel()
+    j.port.onMessage.addListener(receive)
+    signal.addEventListener('abort',cancel,{once:true})
+    try{j.port.postMessage({range:start,sequence})}catch{cancel()}
+  })
+}
 export function mediaDetails(info){
   return '域名：'+(info?.host??missing)+' · 端口：'+(info?.port??missing)+
     ' · HTTP 状态码：'+(info?.status??missing)+' · 媒体类型：'+(info?.type??missing)
 }
 function source(url,j){
   let size,recent
+  let serial=Promise.resolve(),failure
   // decode() already checked the original HTTPS URL. Never retain its path in diagnostics.
   const {hostname,port}=new URL(url)
   const chunk=512*1024
   async function load(start){
+    // CustomSource may issue overlapping reads. Keep only one port request in flight.
+    const result=serial.then(()=>{
+      if(failure) throw failure
+      return loadOne(start)
+    })
+    serial=result.then(()=>{},error=>{failure=error})
+    return result
+  }
+  async function loadOne(start){
+    j.controller.signal.throwIfAborted()
     const info={host:hostname,port:port||'443'}
     try{
       const result=await request(start,info)
@@ -50,6 +88,31 @@ function source(url,j){
   }
   async function request(start,info){
     const last=Math.min(start+chunk,size??Infinity)-1
+    if(j.platform==='bili'){
+      const msg=await pageBlock(j,start)
+      if(Number.isInteger(msg.status)&&msg.status>=100&&msg.status<=599) info.status=msg.status
+      if(knownTypes.has(msg.type)) info.type=msg.type
+      if(msg.failure){
+        const reasons={status:'页面请求未获有效分段响应',source:'媒体来源或类型不符',
+          network:'页面读取失败（网络、跨域或重定向）',range:'分段范围不符或浏览器未开放范围信息',
+          length:'分段大小不符'}
+        throw new MediaStop(Object.hasOwn(reasons,msg.failure)?reasons[msg.failure]:'页面请求无效')
+      }
+      const length=Math.min(msg.size-start,chunk)
+      if(msg.status!==206 || !info.type || /^(text\/|application\/json)/.test(info.type) ||
+        Object.keys(msg).length!==4 || !Number.isSafeInteger(msg.size) || msg.size>2**34 ||
+        msg.size<=start || (size!=null && msg.size!==size) || typeof msg.data!=='string' ||
+        msg.data.length!==4*Math.ceil(length/3)) throw new MediaStop('页面分段信息无效')
+      let raw
+      try{raw=atob(msg.data)}catch{throw new MediaStop('页面分段编码无效')}
+      if(raw.length!==length) throw new MediaStop('页面分段长度无效')
+      const bytes=new Uint8Array(length)
+      for(let i=0;i<length;i++) bytes[i]=raw.charCodeAt(i)
+      if(protectedBox(bytes)) throw new MediaStop('检测到受保护媒体')
+      size=msg.size
+      recent={offset:start,block:bytes}
+      return recent
+    }
     const res=await fetch(url,{signal:AbortSignal.any([j.controller.signal,AbortSignal.timeout(15000)]),
       headers:{Range:'bytes='+start+'-'+last},redirect:'error',credentials:'omit',
       cache:'no-store',referrerPolicy:'no-referrer'}).catch(()=>{

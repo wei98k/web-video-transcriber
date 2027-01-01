@@ -14,10 +14,11 @@ function playback(){
   if(!Array.isArray(info.dash?.audio)) return null
   for(const track of info.dash.audio.slice(0,16)){
     const url=track.baseUrl || track.base_url
-    if(typeof url==='string' && url.length<8192 &&
-       new URL(url).pathname.includes('/'+cid+'-') &&
-       performance.getEntriesByName(url,'resource').length)
-      return {url,duration:info.timelength/1000}
+    if(typeof url!=='string' || url.length>=8192 || !new URL(url).pathname.includes('/'+cid+'-')) continue
+    const entry=performance.getEntriesByName(url,'resource').at(-1)
+    if(!entry) continue
+    if(![200,206].includes(entry.responseStatus)) return {blocked:true}
+    return {url,duration:info.timelength/1000}
   }
   return null
 }

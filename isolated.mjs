@@ -53,7 +53,8 @@ try{
     counts[key].bytes+=body.length
     const dash=bili && r.resourceType()==='fetch'
     return route.fulfill({status:206,contentType:dash?'application/mp4; codecs=opus':'video/mp4',body,headers:{
-      'Access-Control-Allow-Origin':'*','Accept-Ranges':'bytes','Content-Range':(dash?'Bytes ':'bytes ')+a+'-'+last+'/'+media.length}})
+      'Access-Control-Allow-Origin':'*','Timing-Allow-Origin':'*','Access-Control-Expose-Headers':mode==='opaque'?'':'Content-Range',
+      'Accept-Ranges':'bytes','Content-Range':(dash?'Bytes ':'bytes ')+a+'-'+last+'/'+media.length}})
   })
   async function open(){
     const next=c.waitForEvent('page')
@@ -67,8 +68,10 @@ try{
   const check=await audit(c,p,v,root)
   await v.goto(target)
   await v.waitForSelector('button')
-  if(bili) await v.evaluate(()=>{
+  if(bili) await v.evaluate(async()=>{
     const video=document.querySelector('video')
+    await (await fetch(video.currentSrc,{headers:{Range:'bytes=0-0'}})).arrayBuffer()
+    await new Promise(resolve=>setTimeout(resolve,100))
     window.__INITIAL_STATE__={videoData:{bvid:'BV1mock',pages:[{cid:123}]}}
     window.__playinfo__={data:{dash:{audio:[{baseUrl:video.currentSrc}]},timelength:video.duration*1000}}
   })
@@ -99,6 +102,23 @@ try{
     first:text.slice(0,160),last:text.slice(-160)})
   assert.match(text,/weather/i)
   if(await v.locator('video').evaluate(x=>x.duration===3000)) assert.match(text,/00:49:/)
+  if(bili){
+    if(media.length>524288) assert(counts.fetch.bytes>524289)
+    for(const [key,pattern] of [['opaque',/范围/],['refused',/403/],['redirect',/跨域|重定向/]]){
+      mode=key
+      await p.locator('#start').evaluate(b=>b.click())
+      await p.waitForSelector('#diagnosis',{timeout:20000})
+      assert.match(await p.innerText('#diagnosis'),pattern)
+      assert.equal(await p.innerText('article'),'')
+      assert.equal(await v.locator('video').evaluate(x=>x.currentTime),0)
+    }
+    mode='normal'
+    await p.locator('#start').evaluate(b=>b.click())
+    await p.waitForFunction(()=>document.querySelector('#source').innerText.includes('页面分段'))
+    await v.evaluate(()=>history.pushState(null,'','/video/BV2mock/'))
+    await p.waitForSelector('#cancel',{state:'hidden'})
+    assert.equal(await p.innerText('article'),'')
+  }
   assert.equal(await v.locator('video').evaluate(x=>x.currentTime),0)
   if(process.argv[3]==='regress'){
     const start=()=>p.locator('#start').evaluate(b=>b.click())
@@ -140,6 +160,7 @@ try{
     mode='unsupported'
     await start()
     await p.waitForFunction(()=>document.querySelector('#source').innerText.includes('需要播放'))
+    assert.match(await p.innerText('#source'),/预计用时 \d\d:\d\d:\d\d/)
     await wait()
     console.log('live',await status(),await p.innerText('article'))
     assert.match(await p.innerText('#diagnosis'),/不支持分段读取.*HTTP 状态码：200 · 媒体类型：video\/mp4$/)

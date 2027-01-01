@@ -16,23 +16,23 @@ test('preflight gives fixed reasons without disclosing untrusted addresses',()=>
   }
 })
 test('only sanitized request fields survive failure',async t=>{
-  const url='https://mock.bilivideo.com/private/123-1.m4s?token=secret'
+  const url='https://mock.douyinvod.com/video/private/123-1.m4s?token=secret'
   const fetch=t.mock.method(globalThis,'fetch')
   for(const [type,expected] of [['TEXT/HTML; private=secret','text/html'],['audio/secret','未取得'],[null,'未取得']]){
-    const job={platform:'bili',controller:new AbortController()}
+    const job={platform:'douyin',controller:new AbortController()}
     fetch.mock.mockImplementation(async()=>{
       if(!type) throw Error('Cookie: secret '+url)
       return new Response(null,{status:403,headers:{'Content-Type':type}})
     })
     await assert.rejects(decode(job,url,()=>assert.fail()),MediaStop)
-    assert.equal(mediaDetails(job.failedMedia),'域名：mock.bilivideo.com · 端口：443 · HTTP 状态码：'+(type?'403':'未取得')+' · 媒体类型：'+expected)
+    assert.equal(mediaDetails(job.failedMedia),'域名：mock.douyinvod.com · 端口：443 · HTTP 状态码：'+(type?'403':'未取得')+' · 媒体类型：'+expected)
     assert.doesNotMatch(JSON.stringify(job.failedMedia),/private|secret|Cookie|https:|token|m4s/)
   }
   assert.equal(mediaDetails(),'域名：未取得 · 端口：未取得 · HTTP 状态码：未取得 · 媒体类型：未取得')
 })
 test('media refusals remain terminal and never echo the source',async t=>{
-  const url='https://mock.bilivideo.com/123-1.m4s?private=fixture'
-  const job={platform:'bili',controller:new AbortController()}
+  const url='https://mock.douyinvod.com/video/123-1.m4s?private=fixture'
+  const job={platform:'douyin',controller:new AbortController()}
   const fetch=t.mock.method(globalThis,'fetch',async()=>new Response(null,{status:403}))
   for(const reason of [/HTTP 403/,/重定向/,/分段范围/]){
     await assert.rejects(decode(job,url,()=>assert.fail()),e=>
@@ -43,6 +43,45 @@ test('media refusals remain terminal and never echo the source',async t=>{
   assert.equal(fetch.mock.callCount(),3)
 })
 import './extension/signal.js'
+import './extension/bili.js'
+
+test('page reader caps ranges and uses only anonymous native Range requests',async t=>{
+  const url='https://mock.bilivideo.com/123-1.m4s'
+  const signal=new AbortController().signal
+  const fetch=t.mock.method(globalThis,'fetch',async(u,opts)=>{
+    assert.equal(u,url)
+    assert.equal(opts.mode,'cors')
+    assert.equal(opts.credentials,'omit')
+    assert.equal(opts.redirect,'error')
+    assert.equal(opts.cache,'no-store')
+    assert.equal(opts.referrer,undefined)
+    assert.deepEqual(opts.headers,{Range:'bytes=0-524287'})
+    return {url,status:206,headers:new Headers({'content-type':'audio/mp4','content-range':'bytes 0-0/1'}),
+      body:new Response(new Uint8Array(2)).body}
+  })
+  for(const start of [-1,NaN,1,2**34]) assert.equal((await biliReader.read(url,start,null,signal)).failure,'invalid')
+  assert.equal((await biliReader.read('https://example.org/1.m4s',0,null,signal)).failure,'invalid')
+  assert.equal(fetch.mock.callCount(),0)
+  assert.equal((await biliReader.read(url,0,null,signal)).failure,'length')
+  assert.equal(fetch.mock.callCount(),1)
+})
+
+test('wrong sequence, excessive data and cancellation never fall back to panel fetch',async t=>{
+  const fetch=t.mock.method(globalThis,'fetch',()=>assert.fail())
+  for(const mode of ['sequence','length','abort']){
+    let listener
+    const controller=new AbortController()
+    const port={onMessage:{addListener:f=>listener=f,removeListener:()=>listener=null},
+      postMessage(m){
+        assert.deepEqual(m,{range:0,sequence:1})
+        if(mode==='abort') return controller.abort()
+        listener({sequence:mode==='sequence'?2:1,block:{status:206,type:'audio/mp4',size:1,data:'AAAAAA=='}})
+      }}
+    await assert.rejects(decode({platform:'bili',controller,port},'https://a.bilivideo.com/123-1.m4s',()=>assert.fail()),MediaStop)
+    assert.equal(listener,null)
+  }
+  assert.equal(fetch.mock.callCount(),0)
+})
 
 test('unknown hosts and ports do not fetch; non-media or shifted ranges stop without retry',async t=>{
   const job={platform:'bili',controller:new AbortController()}
@@ -50,7 +89,11 @@ test('unknown hosts and ports do not fetch; non-media or shifted ranges stop wit
   for(const url of ['https://mock.bilivideo.cn/123-1.m4s','https://mock.bilivideo.com:8443/123-1.m4s'])
     await assert.rejects(decode(job,url,()=>assert.fail()),/unsupported/)
   assert.equal(fetch.mock.callCount(),0)
-  const url='https://mock.bilivideo.com/123-1.m4s'
+  await assert.rejects(decode(job,'https://mock.bilivideo.com/123-1.m4s',()=>assert.fail()),MediaStop)
+  assert.equal(fetch.mock.callCount(),0)
+  job.platform='douyin'
+  job.controller=new AbortController()
+  const url='https://mock.douyinvod.com/video/123-1.m4s'
   for(const [type,reason] of [['application/octet-stream-fake',/媒体类型/],['text/html',/媒体类型/],
     ['application/mp4',/分段范围/],['audio/mp4',/分段范围/]]){
     fetch.mock.mockImplementation(async()=>({url,status:206,headers:new Headers({

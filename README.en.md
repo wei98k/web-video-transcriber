@@ -24,6 +24,8 @@ Keep the panel open. Progress and time remaining are estimates. Results arrive i
 
 ## Privacy and licenses
 
+Bilibili fast mode reads segments through an isolated content script on the video page under native CORS rules. It requires a successful existing request for the current track, HTTP 206 and a script-readable Content-Range. Refusals, redirects and unverifiable ranges stop the job without another request route. The panel consumes bounded chunks over a private extension port. A Douyin blob source uses live transcription with an estimated duration. No detected speech yields an explicit message. Keep normal speed; faster playback was an isolated experiment only.
+
 Reload at chrome://extensions and review new permissions: scripting and www.bilibili.com read existing playback information on demand; *.bilivideo.com and *.douyinvod.com permit read-only media range GETs on rotating CDN subdomains. Button scripts match only the two sites. sidePanel provides UI; activeTab and tabCapture enable authorized tab audio.
 
 Fast mode requests up to 512 KiB at a time with no-store, keeping transient buffers and container indexes in memory. Roughly five seconds of PCM are acknowledged before the next block. No backend, telemetry, disk writes of media or persistent cache. Transcripts stay in memory unless copied or exported. Sites, the OS and browser have their own network and storage behavior. Code, WASM, VAD and models are bundled. Demuxing uses Mediabunny ([MPL-2.0](extension/MEDIA-LICENSE.txt), source in NOTICE).

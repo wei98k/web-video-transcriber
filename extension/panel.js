@@ -63,7 +63,7 @@ function done(j) {
   release(j)
   progress.value=1
   status.textContent=j.rows.length?'完成 100% · '+j.rows.length+' 段 · 点击文字定位':
-    '未识别到语音 · '+(j.diagnostic||'未收到可用声音或字幕')
+    '没检测到人声 · '+(j.diagnostic||'未收到可用声音或字幕')
 }
 function report(j,ratio){
   if(!Number.isFinite(ratio)||ratio<=0) return
@@ -75,7 +75,8 @@ function realtime(j,overlay=false){
   j.live=true
   j.fast=null
   j.paused=true
-  $('#source').textContent=(overlay?'平台字幕 · 屏幕文字':'播放器音频 · tinyasr')+' · 需要播放，约等于视频时长'
+  j.estimate=' · 需要播放，约等于视频时长 · 预计用时 '+clock(j.rewind?j.duration:Math.max(0,j.duration-j.position))
+  $('#source').textContent=(overlay?'平台字幕 · 屏幕文字':'播放器音频 · tinyasr')+j.estimate
   status.textContent='正在准备边播边转…'
   j.port.postMessage({prepare:true,rewind:j.rewind})
 }
@@ -163,7 +164,7 @@ function push(j,audio,start){
   j.worker.postMessage({audio,start},[audio.buffer])
 }
 async function capture(j) {
-  $('#source').textContent='标签页全部声音 · 需要播放，约等于视频时长'
+  $('#source').textContent='标签页全部声音'+j.estimate
   try {
     const id=await chrome.tabCapture.getMediaStreamId({targetTabId:j.id})
     if(job!==j || j.ending) return
@@ -207,7 +208,7 @@ function web(id){
   port.onMessage.addListener(d=>{
     if(job!==j || !j.busy || j.ending) return
     if(d.error) return reset(d.error)
-    if(d.duration) j.duration=d.duration
+    if(d.duration){j.duration=d.duration;j.position=d.position??0}
     if(d.overlay){
       realtime(j,true)
       $('#finish').hidden=false
@@ -231,7 +232,7 @@ function web(id){
       }
       j.fast=d.url
       j.controller=new AbortController()
-      $('#source').textContent='快速 · 当前完整音轨 · tinyasr'
+      $('#source').textContent=(j.platform==='bili'?'快速 · 页面分段读取':'快速 · 当前完整音轨')+' · tinyasr'
       engine(j)
     }
     if(d.ready) engine(j)
