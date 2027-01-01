@@ -2,13 +2,28 @@
 
 [English](README.en.md) | [验收记录](VERIFICATION.md)
 
-Chrome 116+ 桌面版 MV3 扩展。简中 / 英文。新增站点仅做隔离测试。
+Chrome 116+ 桌面版 MV3 扩展。简中 / 英文。以下三站为实验性适配，新版只做隔离测试，尚不支持线上使用。
 
-YouTube：直接打开 www.youtube.com/watch?v=… 或 /shorts/…，点「转文字」。仅用显示中的原生轨、当前可见播放器字幕或 tabCapture（整个标签页，请先点击工具栏图标授权），不快转。新增站点均不请求媒体，换片须重新启动；从站内首页进入未出现按钮时刷新详情页。不支持直播、年龄限制或其他受限内容；检查依赖可见标记，遇限制请停止。
+YouTube：直接打开 www.youtube.com/watch 或 /shorts/ 下的普通视频，点「转文字」。优先显示中的原生轨、可见字幕，识别到字幕开关关闭时提示自行开启。不代开或请求字幕接口。否则先试 captureStream，连续约 3 秒无有效声音或取声失败时尝试 tabCapture（整个标签页，可能须点工具栏图标授权）。新增站点均不请求媒体，换片须重新启动；从站内首页进入未出现按钮时刷新详情页。不支持直播、年龄限制或其他受限内容；检查依赖可见标记，遇限制请停止。
 
 TikTok：仅 www.tiktok.com/@作者/video/数字ID 详情页。原生字幕或播放器可见字幕优先，否则本地边播边转（captureStream，失败再尝试 tabCapture）。不匹配首页、作者页或直播页。
 
-小红书：仅 www.xiaohongshu.com/explore/笔记ID 和 /discovery/item/笔记ID 的视频笔记。需有可见详情播放器，不支持图文和首页流。优先字幕，否则本地实时取声，方式同 TikTok。
+小红书：仅 www.xiaohongshu.com/explore/笔记ID 和 /discovery/item/笔记ID 的普通有限时长视频笔记。不支持图文、首页流和此次发现页实测的 MediaStream 播放器。
+
+语音语言需手选。无结果时按提示在「语音语言」切换再试；标题、音乐名不能可靠判断原声语言。
+
+## 私仓开发版
+
+首次从旧版升级由负责人手动重载一次。macOS 上须已运行 Chrome、已加载本仓库 extension、已有自动化许可。用实际扩展 ID 替换 ID，先结束转写。重载会打断任务，须另刷新已有视频标签。
+
+~~~sh
+fnm use
+pnpm exec node dev.mjs status ID
+pnpm exec node dev.mjs reload ID
+pnpm exec node dev.mjs pack release.zip
+~~~
+
+后续每次修改扩展须在提交前运行 `pnpm exec node dev.mjs stamp` 并随修改一起提交。CLI 经新窗口内部页读取 Chrome 已加载的 version_name，用唯一标记查 Git 提交，不以磁盘 HEAD 代替。须有完整历史，保持目录干净，操作中不要改文件。清单除版本外有差异即拒绝自动重载，须负责人先征得同意再手动处理。仅分发 pack 产物，不把源码 ZIP 当发布包。锁屏边界见验收记录。
 
 ## 手动安装
 

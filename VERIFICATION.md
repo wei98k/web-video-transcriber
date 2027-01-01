@@ -1,5 +1,36 @@
 # 验收记录 / Verification
 
+## 基于 c9e47a4 的合并交付 / Combined development build
+
+新版本未加载到用户浏览器。相对基线，清单仅新增 version_name；权限、主机、注入路径、CSP、外部可访问资源均不变。仅在已有开发版安装条件满足时由负责人手动刷新一次；不代用户同意。以下命令替代旧版 sites.mjs 参数，使用下文合成语音。
+
+~~~sh
+ffmpeg -i .qa/english.aiff -af apad=whole_dur=60 -c:a libopus -movflags +faststart .qa/ongoing.mp4
+ffmpeg -f lavfi -i anullsrc=r=16000:cl=mono -t 21 -c:a libopus -movflags +faststart .qa/silent.mp4
+pnpm test
+pnpm exec node dev.test.mjs
+pnpm exec node sites.mjs .qa/short.mp4 youtube .qa/ongoing.mp4 .qa/silent.mp4
+pnpm exec node sites.mjs .qa/short.mp4 tiktok .qa/ongoing.mp4
+pnpm exec node sites.mjs .qa/short.mp4 xhs .qa/ongoing.mp4
+pnpm exec node speed.mjs .qa/short.mp4 .qa/quiet.wav
+pnpm exec node isolated.mjs .qa/large.mp4 bili
+pnpm exec node isolated.mjs .qa/short.mp4 regress
+~~~
+
+实测：15 项单测通过。三站各以真实 captureStream + 本地模型输出两段且取消按钮仍可见时切换 URL，旧稿清空；另验字幕、首页 SPA 未注入提示、后续 TXT/SRT 内容与时间。YouTube 模拟关字幕、静音音轨回退、未授权失败；成功的标签音源仍为模拟。TikTok 模拟透明视频无画布隐藏、同框画布转写；静音本地文件显示当前语言、可切换。小红书模拟流式播放器提示停止，有限时长样本可转写。抖音回归通过；B 站初次最后切换前等待超时，单独重跑通过。以上不代表真实页面。
+
+临时 Playwright Chromium 初次仅命令行加载，重载后被标记 unsupportedDeveloperExtension；一次性测试配置按正常解压安装启用开发模式后，网页 fetch 及链接导航均失败，权限、可选权限、主机、脚本组变化分别阻断；磁盘已改时内部页仍回旧标记，runtime.reload 后新页回新标记。ZIP 不含 dev 文件或版本标记。AppleScript 通过编译，未实测用户 Chrome 重载、macOS 锁屏或首次系统授权。脚本只按新窗口及标签 ID 查询带随机标记的标题，不使用网页脚本执行权限。标记表示已加载清单对应的 Git 版本，并非逐字节运行时证明；不要覆盖或复用标记，旧页面内容脚本仍需刷新。扩展目录、ID、历史或权限不一致时停止核对。
+
+旧版线上观察与后续计划（均未证明线上换片防串，暂不支持）：
+
+- YouTube 普通 dilnw_dP3xk 和 Shorts OekMQtyqHVo 有按钮。旧 tabOnly 是保守选择，避开播放器跨源静音的不确定性，并无证据证明一定取不到。页面诊断工具均遇 Trusted Types 求值限制，Apple Events 脚本执行未启用，未改设置，未取得线上非零音量。新版先检查实际样本幅度而非仅判断轨道；后续只在普通非加密片核对播放器来源、实际出字与字幕提示，不能用隔离成功替代。
+- TikTok 7468654650066095392 标题、原声标签为德文，播放器静音且无语言轨；并非原声语种证明。未读取媒体或录系统声音，未猜英文重试；本地仅支持中英文，无可靠自动判断。待确认语种受支持后选对应语言测一次。6765886712896818437 在播放时按钮已注入但隐藏，video 自身 opacity 0，同一 feed-video 内可见画布同框；只放行单视频、有限时长、正在播放且画布四边位置尺寸接近的情况，后续复核按钮及在途切换。
+- 小红书两次公开发现页正常点进视频笔记，均有隐藏按钮，currentSrc 空、srcObject 为 MediaStream、时长 Infinity。不是单纯未注入，不能推断所有笔记或认定为直播。无法确认非直播时停止；将来仅在普通有限时长播放器上复核。各站如遇限制立即停止。
+
+锁屏：预计在机器唤醒、浏览器运行且已有自动化许可时可由 CLI 检查及重载；可能弹新窗口，锁屏实效未验证。首次安装、权限变化确认和系统授权须解锁，无自动替代。工具栏授权不能模拟，可用已有字幕或可读的非静音播放器音频，否则等本人。遇播放手势要求、登录、扫码、验证、受限内容或加密立即停，不能自动处理。后台节流、休眠、侧栏或导出对话框阻塞时不保证端到端；可用离线样本做回归，不能替代线上验收。
+
+English: All three synthetic players emitted two ASR rows while still running before a route change cleared them. A disposable developer-mode Chromium verified runtime stamps before and after reload, denied web access and manifest changes, and checked the release archive. AppleScript compiled; actual locked-screen automation remains unverified. CLI use assumes an awake system, running browser and existing automation consent. Installation, permission changes and toolbar gestures require the user; captions or readable player audio may avoid tab capture. Stop at any restriction. The old live build yielded no YouTube audio measurement, no confirmed language on the first TikTok, a transparent video with a visible canvas on the second, and two unbounded MediaStream players on Xiaohongshu. No online ASR switch or new-build acceptance is claimed.
+
 ## 小红书与三站最终复核（仅隔离）
 
 用下文的英文样本分别执行：

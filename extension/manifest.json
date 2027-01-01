@@ -2,6 +2,7 @@
   "manifest_version": 3,
   "name": "听笺 | Web Video Transcriber",
   "version": "0.2.0",
+  "version_name": "0.2.0-dev-b15335aa3344e818",
   "minimum_chrome_version": "116",
   "action": {"default_title":"打开听笺 / 授权当前标签页"},
   "permissions": ["sidePanel","tabCapture","activeTab","scripting"],

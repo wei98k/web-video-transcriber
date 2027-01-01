@@ -1,10 +1,20 @@
-function current() {
+function canvasPlayback(v,r,heldVideo){
+  if(location.hostname!=='www.tiktok.com' || getComputedStyle(v).opacity!=='0' ||
+    (v.paused && v!==heldVideo) || !Number.isFinite(v.duration)) return false
+  const feed=v.closest('section[data-e2e="feed-video"]')
+  if(!feed || feed.querySelectorAll('video').length!==1 || !visible(feed)) return false
+  return [...feed.querySelectorAll('canvas')].some(canvas=>{
+    const box=canvas.getBoundingClientRect()
+    return visible(canvas) && ['left','top','width','height'].every(k=>Math.abs(r[k]-box[k])<=3)
+  })
+}
+function current(heldVideo) {
   if(!videoPage()) return
   return [...document.querySelectorAll('video')].filter(v=>{
     if(site?.detail && (!v.closest(site.detail) || v.closest('.feeds-container,.recommend-list,.note-item'))) return false
     const r=v.getBoundingClientRect()
     return r.width>120 && r.height>80 && r.bottom>0 && r.top<innerHeight &&
-      r.left<innerWidth && r.right>0 && v.currentSrc && (!site || visible(v))
+      r.left<innerWidth && r.right>0 && v.currentSrc && (!site || visible(v) || canvasPlayback(v,r,heldVideo))
   }).sort((a,b)=>(site && visibleArea(b)-visibleArea(a)) ||
     Number(a.paused)-Number(b.paused)||b.clientWidth-a.clientWidth)[0]
 }
@@ -120,6 +130,11 @@ chrome.runtime.onConnect.addListener(async port=>{
   if(port.name!=='listen' || port.sender?.id!==chrome.runtime.id ||
     port.sender.url!==chrome.runtime.getURL('panel.html') || window!==top) return
   const v=current()
+  if(!v && site?.detail && videoPage() && [...document.querySelectorAll('video')].some(el=>
+    el.closest(site.detail) && visible(el) && el.srcObject instanceof MediaStream && !el.currentSrc)){
+    port.postMessage({error:'当前视频笔记为流式播放器，无法确认非直播，暂不支持'})
+    return
+  }
   if(!v) return port.disconnect()
   const url=location.href, src=v.currentSrc
   let stream,ctx,timer,overlay,lastLine='',running=true
@@ -165,7 +180,7 @@ chrome.runtime.onConnect.addListener(async port=>{
   function finish(){send({finish:true});stop()}
   const lifetime=new AbortController()
   port.onDisconnect.addListener(()=>{lifetime.abort();clearInterval(timer);stop()})
-  const valid=()=>url===location.href && current()===v && v.currentSrc===src
+  const valid=()=>url===location.href && current(v)===v && v.currentSrc===src
   if(site){
     const options={signal:lifetime.signal}
     v.addEventListener('emptied',invalidate,options)
@@ -259,7 +274,6 @@ chrome.runtime.onConnect.addListener(async port=>{
     if(m.tabReady) return play()
     if(m.listen){
       if(v.playbackRate!==1) return send({error:'请用正常速度播放视频后重试'})
-      if(site?.tabOnly) return send({fallback:true,time:v.currentTime})
       try {
         stream=v.captureStream()
         if(!stream.getAudioTracks().length) throw Error()
@@ -317,7 +331,8 @@ chrome.runtime.onConnect.addListener(async port=>{
       overlay=line
       send({overlay:true,duration:v.duration,position:v.currentTime})
     } else if(site){
-      send({realtime:true,duration:v.duration,position:v.currentTime})
+      const cc=player?.querySelector('.ytp-subtitles-button[aria-pressed="false"]:not([disabled])')
+      send({realtime:true,duration:v.duration,position:v.currentTime,ccOff:!!cc})
     } else if(!bili){
       send({prepare:true,platform:'douyin',url:src,duration:v.duration,position:v.currentTime})
     } else {

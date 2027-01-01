@@ -63,7 +63,8 @@ function done(j) {
   release(j)
   progress.value=1
   status.textContent=j.rows.length?'完成 100% · '+j.rows.length+' 段 · 点击文字定位':
-    '没检测到人声 · '+(j.diagnostic||'未收到可用声音或字幕')
+    '没检测到人声 · 当前语言：'+$('#lang').selectedOptions[0].textContent+
+    '，可在「语音语言」切换后重试 · '+(j.diagnostic||'未收到可用声音或字幕')
 }
 function report(j,ratio){
   if(!Number.isFinite(ratio)||ratio<=0) return
@@ -74,7 +75,7 @@ function report(j,ratio){
 function showEstimate(j,overlay=false){
   j.paused=true
   j.estimate=' · 需要播放，约等于视频时长 · 预计用时 '+estimate(j.rewind?j.duration:j.duration-j.position)
-  $('#source').textContent=(overlay?'平台字幕 · 屏幕文字':'播放器音频 · tinyasr')+j.estimate
+  $('#source').textContent=(overlay?'平台字幕 · 屏幕文字':'播放器音频 · tinyasr')+j.estimate+(j.hint||'')
 }
 function realtime(j,overlay=false){
   j.live=true
@@ -174,7 +175,7 @@ function push(j,audio,start){
   j.worker.postMessage({audio,start},[audio.buffer])
 }
 async function capture(j) {
-  $('#source').textContent='标签页全部声音'+j.estimate
+  $('#source').textContent='标签页全部声音'+j.estimate+(j.hint||'')
   try {
     const id=await chrome.tabCapture.getMediaStreamId({targetTabId:j.id})
     if(job!==j || j.ending) return
@@ -195,7 +196,7 @@ async function capture(j) {
     await ctx.resume()
     if(ctx.state!=='running') throw Error()
     if(job===j && !j.ending) j.port.postMessage({tabReady:true})
-  } catch {if(job===j && !j.ending) reset('播放器不可读。请点工具栏扩展图标授权标签页声音，再重新转写。')}
+  } catch {if(job===j && !j.ending) reset('播放器不可读。请点工具栏扩展图标授权标签页声音，再重新转写。'+(j.hint||''))}
 }
 function finish(){
   if(!job?.busy || job.ending) return
@@ -213,13 +214,16 @@ function web(id){
   const port=j.port=chrome.tabs.connect(id,{name:'listen',frameId:0})
   port.onDisconnect.addListener(()=>{
     void chrome.runtime.lastError
-    if(job===j) reset('请在支持的视频页播放，切换后重新转写。')
+    if(job===j) reset('请在支持的视频页播放，切换后重新转写。若从首页进入且无按钮，请刷新详情页。')
   })
   port.onMessage.addListener(d=>{
     if(job!==j || !j.busy || j.ending) return
     if(d.error) return reset(d.error)
     if(d.duration){j.duration=d.duration;j.position=d.position??0}
-    if(d.realtime) return realtime(j)
+    if(d.realtime){
+      if(d.ccOff) j.hint=' · 字幕未开启，可手动打开字幕后重新转写'
+      return realtime(j)
+    }
     if(d.overlay){
       realtime(j,true)
       $('#finish').hidden=false

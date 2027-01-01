@@ -6,6 +6,7 @@ import assert from 'node:assert/strict'
 
 
 const media=readFileSync(process.argv[2])
+let fixture=media
 const ext=resolve('extension')
 const c=await chromium.launchPersistentContext('',{channel:'chromium',headless:true,
   args:['--disable-extensions-except='+ext,'--load-extension='+ext,'--autoplay-policy=no-user-gesture-required',
@@ -41,7 +42,7 @@ try{
         '<div class="'+caption+'">sample caption</div><div role="alert"></div></div>'})
     if(r.method()==='GET' && r.resourceType()==='media' &&
       [origin+'/fixture.mp4',origin+':8443/fixture.mp4'].includes(r.url()))
-      return route.fulfill({contentType:'video/mp4',body:media})
+      return route.fulfill({contentType:'video/mp4',body:fixture})
     errors.push(r.resourceType())
     return route.abort()
   })
@@ -84,12 +85,21 @@ try{
       console.log(name,type,lines.length,Buffer.byteLength(raw))
     }
   }
+  await v.goto(origin+'/')
+  await v.evaluate(url=>history.pushState({},'',url),path)
+  await start()
+  await status('刷新详情页')
   await v.goto(origin+':8443'+path)
   await v.waitForTimeout(650)
   assert.equal(await v.locator('button:visible').count(),0)
   if(name==='youtube') await load('/watch?list=fixture&v=abcdefghijk')
   await load(path)
   if(name==='xhs'){
+    await v.locator('video').evaluate(el=>{el.srcObject=new MediaStream()})
+    await v.waitForFunction(()=>!document.querySelector('video').currentSrc)
+    await start()
+    await status('流式播放器')
+    await load(path)
     await v.locator('.note-container').evaluate(el=>el.className='note-item')
     await v.waitForSelector('button',{state:'hidden',timeout:2000})
     await v.locator('.note-item').evaluate(el=>el.className='note-container')
@@ -133,16 +143,47 @@ try{
   await v.evaluate(()=>document.querySelector('video').dispatchEvent(new Event('encrypted')))
   await status('加密')
   await empty()
+  fixture=readFileSync(process.argv[4])
   await load(path)
   await v.locator('.'+caption).evaluate(el=>el.remove())
+  if(name==='youtube') await v.locator('.html5-video-player').evaluate(el=>{
+    el.insertAdjacentHTML('beforeend','<div class="ytp-subtitles-button" aria-pressed="false"></div>')
+  })
+  if(name==='tiktok'){
+    await v.evaluate(async()=>{
+      const video=document.querySelector('video')
+      const section=document.createElement('section')
+      section.dataset.e2e='feed-video'
+      video.before(section)
+      section.append(video)
+      video.style.opacity='0'
+      await video.play()
+    })
+    await v.waitForSelector('button',{state:'hidden',timeout:2000})
+    await v.evaluate(()=>{
+      const video=document.querySelector('video')
+      const canvas=document.createElement('canvas')
+      canvas.style.cssText='position:absolute;top:8px;left:8px;width:600px;height:340px'
+      video.after(canvas)
+    })
+    await v.waitForSelector('button',{timeout:2000})
+  }
   await start()
   await click('cancel')
   await status('已取消')
   await start()
   await status('加载本地模型')
+  await p.waitForSelector('article button',{timeout:55000})
+  assert.equal(await p.locator('#cancel').isVisible(),true)
+  assert.match(await p.innerText('#source'),/播放器音频/)
+  if(name==='youtube') assert.match(await p.innerText('#source'),/字幕未开启/)
+  console.log(name,'live ASR rows before switch',await p.locator('article button').count())
   await v.evaluate(url=>history.replaceState({},'',url),next)
   await status('切换后')
   await empty()
+  fixture=name==='youtube'?readFileSync(process.argv[5]):media
+  await load(next)
+  await v.locator('.'+caption).evaluate(el=>el.remove())
   if(name==='youtube'){
     await start()
     await status('授权标签页声音')
@@ -173,7 +214,7 @@ try{
     await status('加载本地模型')
     await p.evaluate(()=>window.rejectOld(Error()))
   }
-  await status('完成 100%')
+  await p.locator('[role=status]').filter({hasText:'完成 100%'}).waitFor({timeout:45000})
   assert.match(await p.innerText('#source'),name==='youtube'?/标签页全部声音/:/播放器音频/)
   await exports(/weather|park|window|book/i)
   await v.evaluate(()=>document.querySelector('video').load())

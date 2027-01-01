@@ -4,11 +4,15 @@
 
 Chrome desktop 116+, MV3, Simplified Chinese and English. Version 0.2 has been tested with isolated fixtures only. Full online acceptance is pending.
 
-YouTube: open www.youtube.com/watch?v=… or /shorts/… directly and click 转文字. Showing tracks, visible player captions or tabCapture only (all tab audio; authorize via toolbar). No media requests or fast mode on new sites. Restart on video changes; refresh detail pages reached from unmatched SPA routes. No live, age-gated or restricted content. Detection depends on visible markers; stop at any restriction.
+YouTube: open a watch or Shorts video directly and click 转文字. Showing tracks and visible captions come first. If a disabled CC state is detected, turn captions on yourself and retry. No caption API or setting changes. Otherwise try captureStream, falling back to tabCapture on failure or about three seconds of silent samples (whole tab; toolbar authorization may be required). No media requests or fast mode on new sites. Restart on video changes; refresh detail pages reached from unmatched SPA routes. No live, age-gated or restricted content. Detection depends on visible markers; stop at any restriction.
 
 TikTok: www.tiktok.com/@creator/video/numericID detail pages only. Showing tracks or visible player subtitles first, otherwise real-time local captureStream with tabCapture fallback. No home, profile or live routes.
 
-Xiaohongshu: www.xiaohongshu.com/explore/noteID and /discovery/item/noteID video notes with a visible detail player only. No photo notes or home feed. Same captions and real-time audio options as TikTok.
+Xiaohongshu: www.xiaohongshu.com/explore/noteID and /discovery/item/noteID video notes with a visible, finite-duration detail player only. No photo notes, home feed or MediaStream players like those observed in discovery. All three sites remain experimental and unsupported online. Select English or Simplified Chinese manually in 语音语言; titles and sound labels do not establish speech language.
+
+## Private development builds
+
+The owner manually reloads once to bootstrap. On macOS with Chrome already running, automation previously authorized and this checkout loaded unpacked, finish tasks first and run `fnm use`, then `pnpm exec node dev.mjs status ID` or `pnpm exec node dev.mjs reload ID` with the actual extension ID. Refresh existing video tabs separately. Before each future extension commit run `pnpm exec node dev.mjs stamp` and commit the stamp together with the change. The CLI opens a temporary internal page, resolves Chrome's loaded version_name to its introducing commit using full Git history, and checks the checkout. Keep the tree clean and unchanged throughout. Manifest differences except versions block reload; obtain consent before manual intervention. Only `pnpm exec node dev.mjs pack release.zip` produces the distribution archive without the developer page and stamp. Do not distribute the source ZIP as a release. See Verification for lock-screen limitations.
 
 ## Install from GitHub
 

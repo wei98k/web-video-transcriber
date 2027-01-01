@@ -17,6 +17,8 @@ try{
   await c.setOffline(true)
   await page.setInputFiles('#file',process.argv[3])
   await page.waitForFunction(()=>document.querySelector('[role=status]').textContent.includes('没检测到人声'))
+  assert.match(await page.innerText('[role=status]'),/简体中文.*语音语言.*切换/)
+  assert(await page.locator('#lang').isEnabled())
   assert.equal(await page.innerText('article'),'')
   console.log(await page.innerText('[role=status]'))
   const input=readFileSync(process.argv[2]).toString('base64')

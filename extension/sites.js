@@ -18,8 +18,7 @@ const sites={
       : /^\/shorts\/[\w-]{11}\/?$/.test(pathname),
     player:'#movie_player,.html5-video-player',
     captions:'.ytp-caption-segment',
-    live:'.ytp-live,.ytp-live-badge',
-    tabOnly:true
+    live:'.ytp-live,.ytp-live-badge'
   }
 }
 const site=sites[location.hostname]
