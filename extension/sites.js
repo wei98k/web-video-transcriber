@@ -1,4 +1,10 @@
 const sites={
+  'www.tiktok.com':{
+    accepts:({pathname})=>/^\/@[\w.-]+\/video\/\d+\/?$/.test(pathname),
+    player:'[data-e2e="browse-video"],[data-e2e="feed-video"],[class*="DivVideoContainer"],.xgplayer',
+    captions:'[data-e2e="video-subtitle"],[data-e2e="video-caption"],[class*="DivSubtitle"],xg-text-track',
+    live:'[data-e2e="live-badge"],[data-e2e="live-player"]'
+  },
   'www.youtube.com':{
     accepts:({pathname,searchParams})=>pathname==='/watch'
       ? /^[\w-]{11}$/.test(searchParams.get('v'))

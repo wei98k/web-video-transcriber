@@ -6,6 +6,8 @@ Chrome 116+ 桌面版 MV3 扩展。简中 / 英文。新增站点仅做隔离测
 
 YouTube：直接打开 www.youtube.com/watch?v=… 或 /shorts/…，点「转文字」。仅用显示中的原生轨、当前可见播放器字幕或 tabCapture（整个标签页，请先点击工具栏图标授权），不快转。新增站点均不请求媒体，换片须重新启动；从站内首页进入未出现按钮时刷新详情页。不支持直播、年龄限制或其他受限内容；检查依赖可见标记，遇限制请停止。
 
+TikTok：仅 www.tiktok.com/@作者/video/数字ID 详情页。原生字幕或播放器可见字幕优先，否则本地边播边转（captureStream，失败再尝试 tabCapture）。不匹配首页、作者页或直播页。
+
 ## 手动安装
 
 1. 有仓库访问权限的用户打开 [GitHub 仓库](https://github.com/wei98k/web-video-transcriber)，点 Code → Download ZIP，解压。也可直接使用检出的代码。

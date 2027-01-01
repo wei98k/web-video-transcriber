@@ -10,10 +10,12 @@ function current() {
 
 const playerSelector=site?.player??'#bilibili-player,.bpx-player-container,xg-player,.xgplayer'
 const playerFor=v=>v.closest(playerSelector)??(site?v.parentElement:null)
-const verifyModal='.geetest_panel,.geetest_box,.captcha-verify-container,#captcha_container'
+const verifyModal='.geetest_panel,.geetest_box,.captcha-verify-container,#captcha_container'+
+  (site?',#captcha-verify-container,[data-e2e="captcha"]':'')
 const loginModal='.bili-mini-login,.login-modal,.login-dialog,.login-panel-popover,.login-pannel-popover,[data-e2e="login-modal"]'
 const modalSelector=[verifyModal,loginModal,'.bili-mini-mask','dialog[open]','[role="dialog"]',
-  '[role="alertdialog"]','[aria-modal="true"]'].join(',')
+  '[role="alertdialog"]','[aria-modal="true"]',
+  ...(site?['[data-e2e="login-container"]','[data-e2e="video-unavailable"]','[data-e2e="age-gate"]']:[])].join(',')
 const playerLayer=['[role="alert"]','[role="status"]','[class*="mask"]','[class*="overlay"]',
   '[class*="toast"]','[class*="prompt"]','[class*="dialog"]','[class*="tip"]','[class*="trial"]',
   '[class*="preview"]','[class*="paywall"]','.bpx-player-ending-wrap','.bpx-player-error-wrap','xg-error'].join(',')
@@ -38,6 +40,8 @@ function layerReason(layer,inPlayer){
   if(layer.closest(unrelated) || !visible(layer)) return
   if(layer.matches(verifyModal)) return 'verify'
   if(layer.matches(loginModal)) return 'login'
+  if(site && layer.matches('[data-e2e="age-gate"]')) return 'age'
+  if(site && layer.matches('[data-e2e="login-container"]')) return 'login'
   // Inspect only visible prompt text, including labels split across spans.
   const nodes=document.createTreeWalker(layer,NodeFilter.SHOW_TEXT)
   let label=''
@@ -47,7 +51,7 @@ function layerReason(layer,inPlayer){
   }
   if(site){
     if(/captcha|verify.*human|not a bot|security check|验证身份/i.test(label)) return 'verify'
-    if(/age.restricted|confirm.*age|over 18|年龄限制|年齡限制|年满18/i.test(label)) return 'age'
+    if(/age.restricted|confirm.*age|over 18|18 years|18\+|年龄限制|年齡限制|年满18/i.test(label)) return 'age'
     if(/sign\s*in|log\s*in|登入|登录/i.test(label)) return 'login'
     if(/members?[- ]only|subscribers?[- ]only|join this channel|会员|會員|订阅后/i.test(label)) return 'member'
     if(/purchase|rent or buy|buy or rent|paid content|付费|付費|购买/i.test(label)) return 'purchase'

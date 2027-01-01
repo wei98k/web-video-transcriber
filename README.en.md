@@ -6,6 +6,8 @@ Chrome desktop 116+, MV3, Simplified Chinese and English. Version 0.2 has been t
 
 YouTube: open www.youtube.com/watch?v=… or /shorts/… directly and click 转文字. Showing tracks, visible player captions or tabCapture only (all tab audio; authorize via toolbar). No media requests or fast mode on new sites. Restart on video changes; refresh detail pages reached from unmatched SPA routes. No live, age-gated or restricted content. Detection depends on visible markers; stop at any restriction.
 
+TikTok: www.tiktok.com/@creator/video/numericID detail pages only. Showing tracks or visible player subtitles first, otherwise real-time local captureStream with tabCapture fallback. No home, profile or live routes.
+
 ## Install from GitHub
 
 With access to the [private repository](https://github.com/wei98k/web-video-transcriber), select Code → Download ZIP and extract. Open `chrome://extensions`, enable Developer mode, click Load unpacked and select **extension** (contains manifest.json), not the repository root. Keep the folder in place. No build, keys or first-run downloads. Reload the extension and refresh open video pages after updating.

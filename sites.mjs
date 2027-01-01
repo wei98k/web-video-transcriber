@@ -15,6 +15,7 @@ try{
   const sw=c.serviceWorkers()[0]??await c.waitForEvent('serviceworker',{timeout:10000})
   const root=sw.url().split('/background')[0]
   const cases={
+    tiktok:['www.tiktok.com','/@sample/video/123456789','/@sample/video/987654321','DivVideoContainer','DivSubtitle'],
     youtube:['www.youtube.com','/watch?v=abcdefghijk','/shorts/xyz12345678','html5-video-player','ytp-caption-segment'],
   }
   const name=process.argv[3]
@@ -106,6 +107,17 @@ try{
   await start()
   await p.waitForSelector('article button',{timeout:4000})
   assert.match(await p.innerText('#source'),/屏幕文字/)
+  await v.evaluate(()=>{
+    const old=document.querySelector('video')
+    const replacement=old.cloneNode()
+    old.hidden=true
+    old.after(replacement)
+  })
+  await status('切换后')
+  await empty()
+  await load(next)
+  await start()
+  await p.waitForSelector('article button',{timeout:4000})
   await v.evaluate(()=>document.querySelector('video').dispatchEvent(new Event('encrypted')))
   await status('加密')
   await empty()

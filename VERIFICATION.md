@@ -1,5 +1,9 @@
 # 验收记录 / Verification
 
+## TikTok（隔离）
+
+pnpm exec node sites.mjs .qa/short.mp4 tiktok。沿用 YouTube 的隔离场景与限制检查，增加同 URL 下隐藏旧播放器并替换视频，确认任务和旧稿清空。原生轨与屏幕字幕、换片、取消、保护均通过；真实 captureStream 处理本地合成音频并完成识别，读回 TXT 96 字节、SRT 128 字节，逐段核对通过。未验证 TikTok 实际布局、跨域音频或标签页授权。原有 isolated.mjs 的 large.mp4 bili、indexed-aac.mp4 indexed 和 short.mp4 regress 三组均通过。
+
 ## YouTube（隔离）
 
 pnpm exec node sites.mjs .qa/short.mp4 youtube。沿用下文合成英文样本。临时 Chromium 模拟 watch 与 Shorts，DNS 禁用，侧栏用扩展页替代。页面按钮、原生轨优先、屏幕字幕、登录/年龄/验证/会员/付费/DRM/直播提示、encrypted、取消、SPA 换片、重新加载媒体清空均通过。真实未授权路径显示授权提示；成功路径模拟 tabCapture ID 和 getUserMedia 音源，实际运行 Web Audio 和 tinyasr。原生轨及语音各导出一段，读回 TXT/SRT 核对文字、序号、时间格式、顺序和正时长。38 项既有测试通过。未验证真实授权、回放、网站 DOM 或线上视频。
