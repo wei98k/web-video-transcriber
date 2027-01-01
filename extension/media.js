@@ -1,15 +1,25 @@
 import {Input,CustomSource,MP4,WEBM,AudioBufferSink} from './media-lib.js'
 
 export function allowed(url,platform){
-  if(typeof url!=='string'||url.length>8192||/[\s\\#]/.test(url)) return false
+  return preflightIssue(url,platform)===''
+}
+// Return fixed labels only. Never echo a rejected host, path or signed source.
+export function preflightIssue(url,platform){
+  if(!url) return '未取得当前音轨地址'
+  const invalid='媒体地址格式不支持'
+  if(typeof url!=='string'||url.length>8192||/[\s\\#]/.test(url)) return invalid
   try{
     const u=new URL(url)
-    return u.href===url && u.protocol==='https:' && !u.port && !u.username && !u.password &&
-      (platform==='bili' ? /^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.bilivideo\.com$/.test(u.hostname) &&
-        /\.m4s$/.test(u.pathname) :
-        platform==='douyin' && /^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.douyinvod\.com$/.test(u.hostname) &&
-        u.pathname.includes('/video/'))
-  }catch{return false}
+    if(u.protocol==='blob:') return '播放器使用临时 blob 地址'
+    if(u.href!==url || u.protocol!=='https:' || u.username || u.password) return invalid
+    if(u.port) return '媒体端口不在允许范围'
+    const bili=platform==='bili'
+    const hostAllowed=bili ? /^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.bilivideo\.com$/.test(u.hostname)
+      : platform==='douyin' && /^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.douyinvod\.com$/.test(u.hostname)
+    if(!hostAllowed) return '媒体域名不在允许范围'
+    const pathAllowed=bili ? /\.m4s$/.test(u.pathname) : u.pathname.includes('/video/')
+    return pathAllowed?'':'媒体路径不在允许范围'
+  }catch{return invalid}
 }
 export class MediaStop extends Error {
   constructor(reason){super('快速模式 · '+reason+'，已停止')}

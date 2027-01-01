@@ -1,5 +1,5 @@
 import {clock,format} from './core.js'
-import {allowed,decode,MediaStop,mediaDetails} from './media.js'
+import {preflightIssue,decode,MediaStop,mediaDetails} from './media.js'
 const $=s=>document.querySelector(s)
 const player=$('video'), status=$('[role=status]'), progress=$('progress')
 let job
@@ -224,7 +224,11 @@ function web(id){
     }
     if(d.prepare){
       j.platform=d.platform
-      if(!allowed(d.url,j.platform)) return realtime(j)
+      const issue=preflightIssue(d.url,j.platform)
+      if(issue){
+        diagnose(j,'快速模式未发起请求 · '+issue,false)
+        return realtime(j)
+      }
       j.fast=d.url
       j.controller=new AbortController()
       $('#source').textContent='快速 · 当前完整音轨 · tinyasr'

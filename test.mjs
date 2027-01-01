@@ -3,7 +3,18 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import {clock,format,group} from './extension/core.js'
-import {allowed,protectedBox,decode,MediaStop,mediaDetails} from './extension/media.js'
+import {allowed,protectedBox,decode,MediaStop,mediaDetails,preflightIssue} from './extension/media.js'
+test('preflight gives fixed reasons without disclosing untrusted addresses',()=>{
+  for(const [url,reason] of [[null,/未取得/],['blob:https://secret.invalid/id',/blob/],
+    ['https://secret.invalid/video/file?private=key',/域名/],
+    ['https://mock.douyinvod.com:8443/video/secret',/端口/],
+    ['https://mock.douyinvod.com/secret',/路径/],['https://secret@mock.douyinvod.com/video/id',/格式/]]){
+    const issue=preflightIssue(url,'douyin')
+    assert.match(issue,reason)
+    assert.doesNotMatch(issue,/secret|private|key|8443|https|douyinvod/)
+    assert(!allowed(url,'douyin'))
+  }
+})
 test('only sanitized request fields survive failure',async t=>{
   const url='https://mock.bilivideo.com/private/123-1.m4s?token=secret'
   const fetch=t.mock.method(globalThis,'fetch')

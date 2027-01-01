@@ -17,13 +17,15 @@ try{
   const bili=process.argv[3]==='bili'
   const target=bili?'https://www.bilibili.com/video/BV1mock/':'https://www.douyin.com/video/123456789'
   const asset=bili?'https://mock.bilivideo.com/audio/123-1.m4s':'https://mock.douyinvod.com/video/test.mp4'
+  const unsupportedPath='https://mock.douyinvod.com/rejected-file.mp4'
   let mode='normal'
   const unexpected=[]
   const counts={}
   c.on('request',r=>{
     const u=r.url()
     if(!u.startsWith(root+'/') && !u.startsWith('blob:') &&
-        (![target,asset].includes(u)||r.method()!=='GET'))
+        (![target,asset,unsupportedPath].includes(u)||r.method()!=='GET'||
+          (u===unsupportedPath && r.resourceType()!=='media')))
       unexpected.push(new URL(u).hostname)
   })
   c.on('page',p=>{
@@ -35,7 +37,7 @@ try{
     if(r.url().startsWith(root+'/')) return route.continue()
     if(r.url()===target) return route.fulfill({contentType:'text/html',
       body:'<video crossorigin="anonymous" width="600" height="360" controls src="'+asset+'"></video>'})
-    if(r.url()!==asset) return route.abort()
+    if(r.url()!==asset && r.url()!==unsupportedPath) return route.abort()
     if(r.resourceType()==='fetch'&&mode==='refused')
       return route.fulfill({status:403,contentType:'text/html; charset=utf-8',body:'private-fixture'})
     if(r.resourceType()==='fetch'&&mode==='redirect')
@@ -124,6 +126,17 @@ try{
     await v.evaluate(()=>history.pushState(null,'','/video/123456781'))
     await wait()
     assert.equal(await p.innerText('article'),'')
+    const changeSource=src=>v.locator('video').evaluate((video,url)=>new Promise(resolve=>{
+      video.onloadedmetadata=()=>resolve()
+      video.src=url
+    }),src)
+    await changeSource(unsupportedPath)
+    await start()
+    await p.waitForSelector('#diagnosis')
+    assert.match(await p.innerText('#diagnosis'),/未发起请求 · 媒体路径不在允许范围.*域名：未取得.*端口：未取得.*HTTP 状态码：未取得.*媒体类型：未取得/)
+    assert.doesNotMatch(await p.innerText('#diagnosis'),/rejected-file|douyinvod/)
+    await p.locator('#cancel').evaluate(b=>b.click())
+    await changeSource(asset)
     mode='unsupported'
     await start()
     await p.waitForFunction(()=>document.querySelector('#source').innerText.includes('需要播放'))
