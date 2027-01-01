@@ -2,13 +2,17 @@
 
 [中文](README.md) | [Verification](VERIFICATION.md)
 
-Chrome desktop 116+, MV3, Simplified Chinese and English. Version 0.2 has been tested with isolated fixtures only. Full online acceptance is pending.
+Chrome desktop 116+, MV3. The following online checks apply to ea5b2a1, not every player on each site.
 
-YouTube: open a watch or Shorts video directly and click 转文字. Showing tracks and visible captions come first. If a disabled CC state is detected, turn captions on yourself and retry. No caption API or setting changes. Otherwise try captureStream, falling back to tabCapture on failure or about three seconds of silent samples (whole tab; toolbar authorization may be required). No media requests or fast mode on new sites. Restart on video changes; refresh detail pages reached from unmatched SPA routes. No live, age-gated or restricted content. Detection depends on visible markers; stop at any restriction.
+YouTube: real-time English speech on an ordinary watch page worked for over two minutes without toolbar authorization. Wait for ads to finish. **Shorts transcription is not supported yet**: the sample had audio but no speech was detected. Turn on captions manually and restart if desired; the disabled-caption hint did not appear in our check. No caption API requests or setting changes.
 
-TikTok: www.tiktok.com/@creator/video/numericID detail pages only. Showing tracks or visible player subtitles first, otherwise real-time local captureStream with tabCapture fallback. No home, profile or live routes.
+TikTok: English speech on ordinary www.tiktok.com/@creator/video/numericID detail pages is supported. Two lessons completed; short words and pronunciation examples can be misrecognized. No home, profile or live routes.
 
-Xiaohongshu: www.xiaohongshu.com/explore/noteID and /discovery/item/noteID video notes with a visible, finite-duration detail player only. No photo notes, home feed or MediaStream players like those observed in discovery. All three sites remain experimental and unsupported online. Select English or Simplified Chinese manually in 语音语言; titles and sound labels do not establish speech language.
+Xiaohongshu: **currently unsupported**. Both discovery samples used unbounded MediaStream players. Live content could not be ruled out; neither was transcribed. Finite-duration fixtures do not establish online support.
+
+Select Simplified Chinese (default) or English manually in 语音语言. Other languages are unsupported. There is no automatic language detection or specific unsupported-language warning. A mismatch can produce incorrect text or a no-speech message with a language-switch hint.
+
+These sites use showing tracks or visible captions first, then captureStream with whole-tab capture as a fallback. No direct media requests or fast mode. Restart after switching videos; refresh a detail page if the button is absent after in-site navigation. Direct audio needs no toolbar gesture, but screen lock was not tested. Keep the computer awake, playback running and panel open. Authorization or save dialogs can require user action. Stop at restrictions; no live, encrypted or gated content.
 
 ## Private development builds
 

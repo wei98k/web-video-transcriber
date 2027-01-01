@@ -1,5 +1,30 @@
 # 验收记录 / Verification
 
+## ea5b2a1 最后一轮线上验收 / Final online checks
+
+本节取代下文旧版的三站结论。负责人已手动重载；测试后、文档提交前执行 `pnpm exec node dev.mjs status ID`，返回 running ea5b2a1e7a8ff7458e0fe09db1f7d70cfb89a405。未重载、未改权限或运行代码。只用自建独立窗口，同标签直接导航换片；非整站或所有 SPA 切换保证。测试窗口和 status 临时窗口均确认关闭。
+
+### YouTube
+
+- www.youtube.com/watch，视频 ID dilnw_dP3xk，TED Talks Education。广告阶段提示“请等待广告结束，已停止”，自然结束后正片时长 55:31。播放器显示 CC 关闭，侧栏未见字幕提示；未开启字幕。English、播放器音频 · tinyasr，无工具栏授权。按侧栏预计剩余估算，约 2:03 时 25 段，最后起点 1:41；切换前约 2:36 时 32 段，首尾起点 0:01 / 2:18。开场节目名、主持人、教育主题及末段提及外祖父母从教与语境相符，非逐字准确度测评。
+- 同标签切到 www.youtube.com/shorts/OekMQtyqHVo 后，旧任务取消按钮消失，提示切换后重新转写，0 段。Shorts 从头到片尾约 28 秒，English、播放器音频，未点工具栏，末尾提示“没检测到人声 · 当前语言：English，可在「语音语言」切换后重试 · 有声音但未检出清晰人声，请检查背景声和语言设置”。无旧稿回流，无新稿可核；不能据此推断视频没有人声。普通英文演讲实时取声通过，未测整片或字幕导出；Shorts 暂不支持。
+
+### TikTok
+
+- www.tiktok.com/@bbclearningenglish/video/7211556669162147078，口语流利度教学，58.58 秒。页面启动默认简中也有英文输出；正式选 English 后从头播放，播放器音频 · tinyasr，完成 22 段，首尾起点 0:00 / 0:57。题意、问候示例、末尾想不起单词的表达一致。TXT 读回 22 行，抽查首、中、末。SRT 打开系统保存框后出现非本任务输入，取消，未验证落盘；未继续触发其他保存框。
+- www.tiktok.com/@bbclearningenglish/video/7725405985149340961，January 发音教学，18.04 秒。English、播放器音频，完成 8 段，首尾起点 0:00 / 0:14，开头提问和结尾假期例句相符，拆音有碎片和误词。两片均以教学内容及实际英文识别交叉确认，不靠标题猜测。
+- 另以第一条重测在途切换。一次导航后观察到非目标推荐片，未据此判通过；重新确认第一条后用侧栏启动，26% 有 2 段，39% 有 6 段，末段 0:15。导航到 www.tiktok.com/@washingtonpost/video/6765886712896818437，旧任务结束，提示切换后重新转写，两次检查均 0 段，未见残留。复核按钮加载后可见，仅验入口。普通英文口播通过，不证明其他语种或全站可用。
+
+### 小红书
+
+从公开发现页依次点进 www.xiaohongshu.com/explore/6b366711000000000d0391d6 和 www.xiaohongshu.com/explore/6b27afcb00000000280220f0。两条均为 srcObject MediaStream、currentSrc 空、duration Infinity，按钮隐藏。未确认有限时长口播，不发起转写，0 段，无导出或有稿切换可验；到两条即停。目前不支持。
+
+### 边界 / Limits
+
+界面只传 zh-Hans（zh.tzf）和 en（en-ru-uk.tzf）；文件名不等于开放更多语言。无自动语种识别或专门的不支持语言警告。未命中显示当前语言及切换提示。没有在线字幕轨、全标签音频或 SRT 成功导出的新证据。未锁屏；无需点击工具栏只减少一个手势依赖，不保证锁屏后能启动或持续播放、使用侧栏或完成保存。
+
+English: The ordinary YouTube talk produced 32 rows before navigation cleared the live job; Shorts had sound but no recognized speech. Two TikTok lessons completed with 22 and 8 rows, respectively. Switching during a separate growing transcript cleared it; the Washington Post button was visible. Only the first TXT was verified; the SRT save was cancelled. Both discovery notes used unbounded streams and were not transcribed. No locked-screen test, full-length YouTube test or live caption-track acceptance is claimed.
+
 ## 基于 c9e47a4 的合并交付 / Combined development build
 
 新版本未加载到用户浏览器。相对基线，清单仅新增 version_name；权限、主机、注入路径、CSP、外部可访问资源均不变。仅在已有开发版安装条件满足时由负责人手动刷新一次；不代用户同意。以下命令替代旧版 sites.mjs 参数，使用下文合成语音。
