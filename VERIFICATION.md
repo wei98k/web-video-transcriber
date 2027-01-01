@@ -1,5 +1,25 @@
 # 验收记录 / Verification
 
+## 1e454bc 单次诊断与索引校验（线上整片仍未验收）
+
+确认可见任务无 B 站并发后，在指定资料的独立自开测试窗口内，比对 Chrome 提供的 bili.js 和 media.js，按浏览器显示编码转换后均匹配本地 1e454bc。仅点击一次 [BV1ub4y1K7SE](https://www.bilibili.com/video/BV1ub4y1K7SE/)，约 5.8 秒内看到新版“未取得分段范围（服务器未提供或跨域不可见），已停止”。域名 upos-sz-estgcos.bilivideo.com，443，HTTP 206，application/octet-stream。脚本能访问响应、状态及类型，且已通过地址与未跳转检查，但读取 Content-Range 得到 null。这既不证明服务器未发送，也不证明 CORS 未公开。该版本在读取正文之前即停止，不能证明正文完整可用。未再次请求该视频，未测其他站点或倍速；测试页与窗口已确认关闭。
+
+后续代码仅隔离验证。首个响应必须是浏览器允许读取、地址不变且未跳转的 206。可见范围仍走原校验，任何矛盾直接失败。首个范围字段不可见时，仅接受单音轨、无保护标记、自包含的分片 MP4。要求完整 ftyp、moov 及单个平面 sidx，同轨、同时间基、起点与首偏移为零，总时长与播放器差不超过 0.25 秒。最多 16,384 个引用，每个至多 512 KiB，仅支持单 moof/mdat 与单 traf/trun。核对片段边界、序号、解码时间、数据偏移、样本数、载荷长度及持续时间。所有索引项通过后才可完成。结构校验不能证明媒体载荷逐字节真实性，也不支持所有合法 MP4 变体。
+
+初始请求最多 512 KiB，短读只接受完整索引末端恰好与实收末端相同且最后一片完整的情形。跨界的半片不会发送给解码器，下一次读齐后再验；后续请求按索引计算精确范围，少一个字节也失败。解封装器可随机读取，可能重复请求同片，按索引位置而非网络请求顺序核对片号。任何可见字段仍须匹配请求和总长。不增加权限、不绕过拒绝、不持久化。
+
+本地生成 813,753 字节、13 分片、约 25 秒英文 Opus 样本。13 项原单测和 14 项专项测试通过。隔离 Chromium 在脚本看不到范围字段的模拟 206 下，播放器暂停、约 14.55 秒得到 8 段，首尾均有文字。损坏片号、缺失索引、错序、错时长、超长或短块、矛盾范围、拒绝及跳转等负例停止；原可见范围模拟回归约 5.33 秒得到 2 段。隔离上下文均已关闭。真实 CDN 文件结构、实际长度及整片结果需重新加载后另行验收。
+
+基于下文已有的本机合成短英文样本复现：
+
+```sh
+ffmpeg -stream_loop 4 -i .qa/short.mp4 -c:a libopus -b:a 256k -vbr off -movflags +empty_moov+frag_keyframe+default_base_moof+global_sidx+skip_trailer -frag_duration 2000000 -f mp4 .qa/indexed.mp4
+pnpm test
+pnpm exec node --test indexed.test.mjs
+pnpm exec node isolated.mjs .qa/indexed.mp4 indexed
+pnpm exec node isolated.mjs .qa/large.mp4 bili
+```
+
 ## a308f5c 真实侧栏复测
 
 在指定浏览器资料中用一个独立新窗口、同一自开页逐站测试。先后检查听笺 Errors，未清除。测试前已有一条内容安全策略错误及 12 条 ScriptProcessor 警告，测试后仍为一条同类错误，警告增至 14 条。按可见列表统计，不是逐条带时间戳的日志；没有证据将历史 CSP 错误归因于本轮。实时路径仍依赖已弃用的 ScriptProcessor，迁移未验证。自开页及测试窗口均已确认关闭。

@@ -100,6 +100,7 @@ async function fast(j,w){
     if(!j.busy) return
     j.controller.abort()
     if(e instanceof MediaStop) return diagnose(j,e.message)
+    if(j.indexed) return diagnose(j,'索引音轨未完整解码，已停止')
     if(/encrypt|drm|protect/i.test(e.message)) return diagnose(j,'检测到受保护媒体，已停止')
     const reason={range:'不支持分段读取',codec:'音轨或编码不支持',metadata:'媒体索引过大',
       'short read':'分段数据不完整',discontinuity:'音轨不连续或规格不支持',

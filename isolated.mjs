@@ -14,11 +14,12 @@ let timer
 try{
   const sw=c.serviceWorkers()[0]??await c.waitForEvent('serviceworker',{timeout:10000})
   const root=sw.url().split('/background')[0]
-  const bili=process.argv[3]==='bili'
+  const indexed=process.argv[3]==='indexed'
+  const bili=indexed || process.argv[3]==='bili'
   const target=bili?'https://www.bilibili.com/video/BV1mock/':'https://www.douyin.com/video/123456789'
   const asset=bili?'https://mock.bilivideo.com/audio/123-1.m4s':'https://mock.douyinvod.com/video/test.mp4'
   const unsupportedPath='https://mock.douyinvod.com/rejected-file.mp4'
-  let mode='normal'
+  let mode=indexed?'opaque':'normal'
   const unexpected=[]
   const counts={}
   c.on('request',r=>{
@@ -52,8 +53,16 @@ try{
     counts[key].requests++
     counts[key].bytes+=body.length
     const dash=bili && r.resourceType()==='fetch'
+    if(dash && mode==='corrupt' && +a>0){
+      const bad=Buffer.from(body)
+      const marker=bad.indexOf('mfhd')
+      assert(marker>=0)
+      bad[marker+11]^=1
+      return route.fulfill({status:206,contentType:'application/octet-stream',body:bad,
+        headers:{'Access-Control-Allow-Origin':'*'}})
+    }
     return route.fulfill({status:206,contentType:dash?'application/mp4; codecs=opus':'video/mp4',body,headers:{
-      'Access-Control-Allow-Origin':'*','Timing-Allow-Origin':'*','Access-Control-Expose-Headers':mode==='opaque'?'':'Content-Range',
+      'Access-Control-Allow-Origin':'*','Timing-Allow-Origin':'*','Access-Control-Expose-Headers':['opaque','corrupt'].includes(mode)?'':'Content-Range',
       'Accept-Ranges':'bytes','Content-Range':(dash?'Bytes ':'bytes ')+a+'-'+last+'/'+media.length}})
   })
   async function open(){
@@ -104,7 +113,7 @@ try{
   if(await v.locator('video').evaluate(x=>x.duration===3000)) assert.match(text,/00:49:/)
   if(bili){
     if(media.length>524288) assert(counts.fetch.bytes>524289)
-    for(const [key,pattern] of [['opaque',/未取得分段范围/],['refused',/403/],['redirect',/跨域|重定向/]]){
+    for(const [key,pattern] of [[indexed?'corrupt':'opaque',/索引或音频片段/],['refused',/403/],['redirect',/跨域|重定向/]]){
       mode=key
       await p.locator('#start').evaluate(b=>b.click())
       await p.waitForSelector('#diagnosis',{timeout:20000})

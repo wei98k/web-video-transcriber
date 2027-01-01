@@ -96,20 +96,25 @@ function source(url,j){
         const reasons={status:'页面请求未获有效分段响应',source:'媒体来源或类型不符',
           network:'页面读取失败（网络、跨域或重定向）',range:'返回的分段范围或总长度不符',
           unavailable:'未取得分段范围（服务器未提供或跨域不可见）',
+          index:'分段范围不可见且 MP4 索引或音频片段未通过校验',
           malformed:'返回的分段范围格式无效',
           length:'分段大小不符'}
         throw new MediaStop(Object.hasOwn(reasons,msg.failure)?reasons[msg.failure]:'页面请求无效')
       }
       const length=Math.min(msg.size-start,chunk)
+      const indexed=msg.indexed===true
       if(msg.status!==206 || !info.type || /^(text\/|application\/json)/.test(info.type) ||
-        Object.keys(msg).length!==4 || !Number.isSafeInteger(msg.size) || msg.size>2**34 ||
+        Object.keys(msg).length!==(indexed?6:4) || !Number.isSafeInteger(msg.size) || msg.size>2**34 ||
         msg.size<=start || (size!=null && msg.size!==size) || typeof msg.data!=='string' ||
-        msg.data.length!==4*Math.ceil(length/3)) throw new MediaStop('页面分段信息无效')
+        (size!=null && indexed!==j.indexed) || (indexed && typeof msg.complete!=='boolean') ||
+        msg.data.length>4*Math.ceil(length/3)) throw new MediaStop('页面分段信息无效')
+      j.indexed=indexed
+      j.indexComplete=msg.complete
       let raw
       try{raw=atob(msg.data)}catch{throw new MediaStop('页面分段编码无效')}
-      if(raw.length!==length) throw new MediaStop('页面分段长度无效')
-      const bytes=new Uint8Array(length)
-      for(let i=0;i<length;i++) bytes[i]=raw.charCodeAt(i)
+      if(!raw.length || raw.length>length || (!indexed && raw.length!==length)) throw new MediaStop('页面分段长度无效')
+      const bytes=new Uint8Array(raw.length)
+      for(let i=0;i<raw.length;i++) bytes[i]=raw.charCodeAt(i)
       if(protectedBox(bytes)) throw new MediaStop('检测到受保护媒体')
       size=msg.size
       recent={offset:start,block:bytes}
@@ -222,6 +227,7 @@ export async function decode(j,url,send){
       }
     }
     if(Math.abs(duration-time)>.25) throw Error('incomplete')
+    if(j.indexed && !j.indexComplete) throw new MediaStop('未验证所有索引片段')
     if(used) await flush()
   }finally{input.dispose()}
 }

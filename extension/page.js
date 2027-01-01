@@ -40,6 +40,7 @@ chrome.runtime.onConnect.addListener(async port=>{
   let stream,ctx,timer,overlay,lastLine='',running=true
   let live=false,rewind=false,held=false
   const controller=new AbortController()
+  let indexState={}
   let audioUrl,total,pending=false,sequence=0
   const send=d=>{if(running) port.postMessage(d)}
   const blocked=()=>v.mediaKeys || /试看|付费观看|付费解锁|会员专享|大会员观看|登录后观看|登录观看|登录后继续|登录解锁|扫码登录|验证码|安全验证|请完成验证|验证后继续|充电专属|购买本片|购买后观看/.test(document.body.innerText)
@@ -51,6 +52,7 @@ chrome.runtime.onConnect.addListener(async port=>{
   v.addEventListener('encrypted',deny)
   function stop(){
     running=false
+    indexState=null
     controller.abort()
     audioUrl=null
     v.removeEventListener('encrypted',deny)
@@ -112,7 +114,8 @@ chrome.runtime.onConnect.addListener(async port=>{
       sequence++
       let reply
       try{
-        reply=await biliReader.read(audioUrl,m.range,total,controller.signal)
+        indexState.duration=v.duration
+        reply=await biliReader.read(audioUrl,m.range,total,controller.signal,indexState)
       }catch{reply={failure:'network'}}
       pending=false
       if(!running || !valid()) return invalidate()
@@ -123,6 +126,7 @@ chrome.runtime.onConnect.addListener(async port=>{
       return
     }
     if(m.prepare){
+      indexState=null
       controller.abort()
       audioUrl=null
       rewind=m.rewind===true

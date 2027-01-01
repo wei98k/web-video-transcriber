@@ -24,7 +24,9 @@ Keep the panel open. Progress and time remaining are estimates. Results arrive i
 
 ## Privacy and licenses
 
-Bilibili fast mode reads segments through an isolated content script on the video page under native CORS rules. It requires a successful existing request for the current track, HTTP 206 and a script-readable Content-Range. Refusals, redirects and unverifiable ranges stop the job without another request route. The panel consumes bounded chunks over a private extension port. A Douyin blob source uses live transcription with an estimated duration. No detected speech yields an explicit message. Keep normal speed; faster playback was an isolated experiment only.
+Bilibili fast mode uses an isolated content script under native CORS rules. It requires an existing successful request for the current track and readable HTTP 206 responses. Visible Content-Range values are always verified. Only when the initial field is unavailable can a clear single-track fragmented MP4 be checked against its initialization boxes, global sidx and individual fragments. This index path has only been tested in isolation. Refusals, redirects, CORS blocks, contradictory fields and unverifiable structures stop processing. The panel consumes bounded chunks over a private extension port.
+
+A Douyin blob source uses live transcription with an estimated duration. No detected speech yields an explicit message. Keep normal speed; faster playback was an isolated experiment only.
 
 Reload at chrome://extensions and review new permissions: scripting and www.bilibili.com read existing playback information on demand; *.bilivideo.com and *.douyinvod.com permit read-only media range GETs on rotating CDN subdomains. Button scripts match only the two sites. sidePanel provides UI; activeTab and tabCapture enable authorized tab audio.
 
