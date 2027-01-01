@@ -12,9 +12,13 @@ Xiaohongshu: **currently unsupported**. Both discovery samples used unbounded Me
 
 Select Simplified Chinese (default) or English manually in 语音语言. Other languages are unsupported. There is no automatic language detection or specific unsupported-language warning. A mismatch can produce incorrect text or a no-speech message with a language-switch hint.
 
-These sites use showing tracks or visible captions first, then captureStream with whole-tab capture as a fallback. No direct media requests or fast mode. Restart after switching videos; refresh a detail page if the button is absent after in-site navigation. Direct audio needs no toolbar gesture, but screen lock was not tested. Keep the computer awake, playback running and panel open. Authorization or save dialogs can require user action. Stop at restrictions; no live, encrypted or gated content.
+These sites use showing tracks or visible captions first, then captureStream with whole-tab capture as a fallback. No direct media requests or fast mode. Restart after switching videos; refresh a detail page if the button is absent after in-site navigation. Direct audio needs no toolbar gesture, but playback under screen lock was not tested. Keep the computer awake, playback running and panel open. Authorization or save dialogs can require user action. Stop at restrictions; no live, encrypted or gated content.
 
-## Private development builds
+Some Bilibili videos support fast transcription without playback. Other ordinary videos require real-time playback, as did the Douyin samples. Access restrictions stop processing. SRT export was not checked in the latest round; see [earlier tests](VERIFICATION.md).
+
+## Development reloads
+
+The reload tool and background probe are for source development only and excluded from distribution builds. Reloading under screen lock was verified; playback and transcription under screen lock were not.
 
 Normal reload skips the same build. After upgrading legacy builds normally, use `pnpm exec node dev.mjs reload ID --force` only for an intentional same-build reload. Status includes the worker's in-memory boot ID and installation event. A natural wake can change the ID; force requires acceptance, a different ID and an update event. The permission gate still applies.
 
@@ -22,7 +26,7 @@ The owner manually reloads once to bootstrap. On macOS with Chrome already runni
 
 ## Install from GitHub
 
-With access to the [private repository](https://github.com/wei98k/web-video-transcriber), select Code → Download ZIP and extract. Open `chrome://extensions`, enable Developer mode, click Load unpacked and select **extension** (contains manifest.json), not the repository root. Keep the folder in place. No build, keys or first-run downloads. Reload the extension and refresh open video pages after updating.
+With access to the [repository](https://github.com/wei98k/web-video-transcriber), select Code → Download ZIP and extract. Open `chrome://extensions`, enable Developer mode, click Load unpacked and select **extension** (contains manifest.json), not the repository root. Keep the folder in place. No build, keys or first-run downloads. Reload the extension and refresh open video pages after updating.
 
 ## Use
 
