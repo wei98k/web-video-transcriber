@@ -198,6 +198,7 @@ chrome.runtime.onConnect.addListener(async port=>{
       if(biliReader.accepts(candidate)){
         if(![200,206].includes(performance.getEntriesByName(candidate,'resource').at(-1)?.responseStatus)) return deny()
         audioUrl=candidate
+        indexState.pageDuration=info.duration
       }
       send({prepare:true,platform:'bili',url:candidate,duration:v.duration,position:v.currentTime})
     }

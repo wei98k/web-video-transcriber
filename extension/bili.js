@@ -70,7 +70,7 @@ globalThis.biliReader=(()=>{
       const bytes=Uint8Array.from(raw,c=>c.charCodeAt(0))
       const initial=!state.index
       if(initial){
-        const index=audioIndex.parse(bytes,state.duration,audit)
+        const index=audioIndex.parse(bytes,state.duration,audit,state.pageDuration)
         // A short initial response is valid only if it contains the complete
         // indexed track, including the final verified mdat, with no extra bytes.
         if(raw.length!==Math.min(index.size,block)) return fail('length')

@@ -41,7 +41,7 @@ test('whole validated segments cover the reference file, including a split mdat'
   assert.equal(pos,file.length)
   assert.equal(fetch.mock.callCount(),2)
 })
-test('only bounded zero padding between init boxes preserves all indexed boundaries',()=>{
+test('bounded free boxes between init boxes preserve all indexed boundaries',()=>{
   for(const name of ['moov','sidx']){
     const at=file.indexOf(name)-4
     const insert=padding=>Buffer.concat([file.subarray(0,at),padding,file.subarray(at)])
@@ -60,7 +60,7 @@ test('only bounded zero padding between init boxes preserves all indexed boundar
       assert.throws(()=>audioIndex.parse(insert(bad),duration))
     }
     free[11]=1
-    assert.throws(()=>audioIndex.parse(insert(free),duration))
+    assert.equal(audioIndex.parse(insert(free),duration).size,padded.length)
   }
 })
 test('failed checks expose only a fixed stage, status and media type',async t=>{

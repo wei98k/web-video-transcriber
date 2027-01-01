@@ -2,18 +2,19 @@
 // sidx and one self-contained moof/mdat pair per reference.
 globalThis.audioIndex=(()=>{
   function requireValid(value){if(!value) throw Error('invalid index')}
-  function box(data,pos){
+  function box(data,pos,group){
     const view=new DataView(data.buffer,data.byteOffset,data.byteLength)
     const size=view.getUint32(pos)
     requireValid(size>=8 && pos+size<=data.length)
     const name=String.fromCharCode(...data.subarray(pos+4,pos+8))
-    requireValid(!['pssh','sinf','tenc','enca','encv','senc','saio','saiz','sgpd','sbgp'].includes(name))
+    requireValid(!['pssh','sinf','tenc','enca','encv','senc','saio','saiz'].includes(name))
+    if(name==='sgpd'||name==='sbgp') requireValid(name===group)
     return {name,size,body:data.subarray(pos+8,pos+size)}
   }
-  function children(data){
+  function children(data,group){
     const result=[]
     for(let p=0;p<data.length;){
-      const b=box(data,p)
+      const b=box(data,p,group)
       requireValid(result.length<128)
       result.push(b)
       p+=b.size
@@ -35,15 +36,20 @@ globalThis.audioIndex=(()=>{
     requireValid(body[0]<=1)
     return fields(body).u(body[0]?20:12)
   }
-  function parse(bytes,duration,audit={}){
+  function parse(bytes,duration,audit={},pageDuration){
     audit.stage='initLayout'
     let pos=0
     function next(){
       let b=box(bytes,pos)
       pos+=b.size
-      // At most one small, empty padding box before moov or sidx.
+      // An empty spacer can precede a second free box. Its contents are
+      // uninterpreted padding, never child boxes or media samples.
+      if(b.name==='free' && b.size===8){
+        b=box(bytes,pos)
+        pos+=b.size
+      }
       if(b.name==='free'){
-        requireValid(b.size<=4096 && b.body.every(v=>v===0))
+        requireValid(b.size<=4096)
         b=box(bytes,pos)
         pos+=b.size
       }
@@ -72,7 +78,14 @@ globalThis.audioIndex=(()=>{
     requireValid(fields(dref).u(4)===1 && ref.name==='url ' && ref.size===12 &&
       dref.length===20 && fields(ref.body).u(0)===1)
     audit.stage='initTable'
-    const table=children(one(minf,'stbl'))
+    const table=children(one(minf,'stbl'),'sgpd')
+    const roll=table.some(b=>b.name==='sgpd')
+    if(roll){
+      // Only a single AAC roll-recovery description, never seig or arbitrary groups.
+      const group=one(table,'sgpd'),g=fields(group).u
+      requireValid(group.length===18 && g(0)===0x01000000 && g(4)===0x726f6c6c &&
+        g(8)===2 && g(12)===1 && group[16]===255 && group[17]===255)
+    }
     for(const name of ['stts','stsc','stco']){
       const entries=one(table,name)
       requireValid(entries.length===8 && fields(entries).u(4)===0)
@@ -84,6 +97,7 @@ globalThis.audioIndex=(()=>{
     requireValid(fields(desc).u(4)===1 && desc.length===8+entry.size && entry.body.length>=28 &&
       fields(entry.body).u(4)===1)
     const config=children(entry.body.subarray(28))
+    requireValid(!roll || entry.name==='mp4a')
     requireValid((entry.name==='mp4a' && one(config,'esds').length>=8) ||
       (entry.name==='Opus' && one(config,'dOps').length>=11))
     audit.stage='sidxTrack'
@@ -109,9 +123,15 @@ globalThis.audioIndex=(()=>{
       time+=ticks
     }
     audit.stage='sidxDuration'
-    requireValid(Number.isFinite(duration) && duration>0 && Math.abs(time/scale-duration)<=0.25)
+    const drift=time/scale-duration
+    // Permit one extra AAC frame only at the tail, with a second duration
+    // from the current playback metadata corroborating the indexed duration.
+    const tail=entry.name==='mp4a' && trex(12)===1024 && [44100,48000].includes(scale) &&
+      drift>0.25 && drift<=0.25+1024/scale && Number.isFinite(pageDuration) &&
+      Math.abs(time/scale-pageDuration)<=0.1
+    requireValid(Number.isFinite(duration) && duration>0 && (Math.abs(drift)<=0.25 || tail))
     audit.stage='index'
-    return {id,init,size,parts,defaultDuration:trex(12),defaultSize:trex(16),checked:new Set()}
+    return {id,init,size,parts,roll,defaultDuration:trex(12),defaultSize:trex(16),checked:new Set()}
   }
   function verify(bytes,index,part,audit={}){
     audit.stage='fragmentLayout'
@@ -124,8 +144,8 @@ globalThis.audioIndex=(()=>{
     requireValid(moof.length===2 && sequence.length===8 && fields(sequence).u(0)===0 &&
       fields(sequence).u(4)===part.number)
     audit.stage='fragmentTrack'
-    const traf=children(one(moof,'traf'))
-    requireValid(traf.length===3)
+    const traf=children(one(moof,'traf'),index.roll?'sbgp':undefined)
+    requireValid(traf.length===(index.roll?4:3))
     audit.stage='fragmentTime'
     const time=one(traf,'tfdt'),tfdt=fields(time)
     requireValid(time[0]<=1 && (tfdt.u(0)&0xffffff)===0 && time.length===(time[0]?12:8) &&
@@ -146,6 +166,11 @@ globalThis.audioIndex=(()=>{
     requireValid(pos===header.length)
     audit.stage='fragmentRun'
     const run=one(traf,'trun'),r=fields(run).u,f=r(0),count=r(4)
+    if(index.roll){
+      const group=one(traf,'sbgp'),g=fields(group).u
+      requireValid(group.length===20 && g(0)===0 && g(4)===0x726f6c6c &&
+        g(8)===1 && g(12)===count && g(16)===1)
+    }
     requireValid(!(f&~0x705) && (f&1) && count>0 && count<=65536 && r(8)===pair[0].size+8)
     pos=(f&4)?16:12
     let length=0,ticks=0
