@@ -4,8 +4,10 @@ function playback(){
   const state=window.__INITIAL_STATE__?.videoData
   const info=window.__playinfo__?.data
   const rights=state?.rights
-  if(info?.is_preview || info?.is_drm || info?.drm_type || rights?.pay || rights?.is_charging_arc || rights?.arc_pay)
-    return {blocked:true}
+  if(info?.is_drm || info?.drm_type) return {blocked:'drm'}
+  if(info?.is_preview) return {blocked:'preview'}
+  if(rights?.is_charging_arc) return {blocked:'charging'}
+  if(rights?.pay || rights?.arc_pay) return {blocked:'paid'}
   const id=location.pathname.split('/')[2]
   const part=Number(new URL(location.href).searchParams.get('p')||1)
   const cid=state?.pages?.[part-1]?.cid
@@ -17,7 +19,9 @@ function playback(){
     if(typeof url!=='string' || url.length>=8192 || !new URL(url).pathname.includes('/'+cid+'-')) continue
     const entry=performance.getEntriesByName(url,'resource').at(-1)
     if(!entry) continue
-    if(![200,206].includes(entry.responseStatus)) return {blocked:true}
+    if(!entry.responseStatus) return {blocked:'unavailable'}
+    if([401,403].includes(entry.responseStatus)) return {blocked:'refused'}
+    if(![200,206].includes(entry.responseStatus)) return {blocked:'resource'}
     return {url,duration:info.timelength/1000}
   }
   return null
@@ -26,7 +30,7 @@ chrome.runtime.onMessage.addListener((m,s,reply)=>{
   if(m!=='playback' || s.id!==chrome.runtime.id || !s.tab?.active || s.frameId!==0 ||
     !s.documentId || !/^https:\/\/www\.bilibili\.com\/video\/(BV\w+|av\d+)(?:[/?#]|$)/.test(s.url)) return
   chrome.scripting.executeScript({target:{tabId:s.tab.id,documentIds:[s.documentId]},
-    world:'MAIN',func:playback}).then(r=>reply(r[0]?.result??null),()=>reply({blocked:true}))
+    world:'MAIN',func:playback}).then(r=>reply(r[0]?.result??null),()=>reply({blocked:'metadata'}))
   return true
 })
 chrome.runtime.onMessage.addListener((msg,{tab,id,frameId},reply)=>{

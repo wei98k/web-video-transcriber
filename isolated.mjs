@@ -36,8 +36,16 @@ try{
   await c.route('**/*',async route=>{
     const r=route.request()
     if(r.url().startsWith(root+'/')) return route.continue()
-    if(r.url()===target) return route.fulfill({contentType:'text/html',
-      body:'<video crossorigin="anonymous" width="600" height="360" controls src="'+asset+'"></video>'})
+    if(r.url()===target) return route.fulfill({contentType:'text/html; charset=utf-8',
+      body:`<div class="bpx-player-container">
+        <video crossorigin="anonymous" width="600" height="360" controls src="${asset}"></video>
+        <div class="player-mask"><span hidden>试看</span><span style="opacity:0">登录后观看</span>
+          <span class="danmaku">大会员观看</span><span class="subtitle">验证码</span></div>
+        <div class="trial-mask" style="display:none">试看</div>
+      </div><div id="comment">验证码 大会员观看</div>
+      <div class="recommend"><span role="dialog">扫码登录</span></div>
+      <div class="video-desc">充电专属 付费解锁</div>
+      <dialog>请先登录</dialog>`})
     if(r.url()!==asset && r.url()!==unsupportedPath) return route.abort()
     if(r.resourceType()==='fetch'&&mode==='refused')
       return route.fulfill({status:403,contentType:'text/html; charset=utf-8',body:'private-fixture'})
@@ -77,6 +85,8 @@ try{
   const check=await audit(c,p,v,root)
   await v.goto(target)
   await v.waitForSelector('button')
+  assert.equal(await v.innerText('#comment'),'验证码 大会员观看')
+  assert.equal(await v.textContent('.trial-mask'),'试看')
   if(bili) await v.evaluate(async()=>{
     const video=document.querySelector('video')
     await (await fetch(video.currentSrc,{headers:{Range:'bytes=0-0'}})).arrayBuffer()
@@ -113,6 +123,51 @@ try{
   if(await v.locator('video').evaluate(x=>x.duration===3000)) assert.match(text,/00:49:/)
   if(bili){
     if(media.length>524288) assert(counts.fetch.bytes>524289)
+    const expectStop=async expected=>{
+      const before=counts.fetch.requests
+      await p.locator('#start').evaluate(b=>b.click())
+      await p.getByRole('status').filter({hasText:expected}).waitFor({timeout:5000})
+      assert.equal(await p.innerText('article'),'')
+      assert.equal(counts.fetch.requests,before)
+    }
+    for(const [source,key,label] of [
+      ['data','is_preview','播放信息标记为试看'],['data','is_drm','播放信息标记为 DRM'],
+      ['data','drm_type','播放信息标记为 DRM'],['rights','pay','播放信息标记为付费'],
+      ['rights','arc_pay','播放信息标记为付费'],['rights','is_charging_arc','播放信息标记为充电专属']
+    ]){
+      await v.evaluate(([source,key])=>{
+        const rights=window.__INITIAL_STATE__.videoData.rights={}
+        const obj=source==='rights'?rights:window.__playinfo__.data
+        obj[key]=1
+      },[source,key])
+      await expectStop(label)
+      await v.evaluate(key=>{
+        delete window.__playinfo__.data[key]
+        window.__INITIAL_STATE__.videoData.rights={}
+      },key)
+    }
+    await v.evaluate(()=>window.__playinfo__.data.timelength+=2000)
+    await expectStop('播放信息与播放器时长不符')
+    await v.evaluate(()=>window.__playinfo__.data.timelength-=2000)
+    for(const [responseStatus,label] of [[0,'未取得当前音轨响应状态'],[403,'当前音轨请求被拒绝'],[500,'当前音轨响应状态异常']]){
+      await v.evaluate(status=>{performance.getEntriesByName=()=>[{responseStatus:status}]},responseStatus)
+      await expectStop(label)
+    }
+    await v.evaluate(()=>{delete performance.getEntriesByName})
+    await v.locator('.trial-mask').evaluate(el=>el.style.display='block')
+    await expectStop('播放器显示试看提示')
+    await v.locator('.trial-mask').evaluate(el=>el.style.display='none')
+    await v.locator('dialog').evaluate(el=>el.showModal())
+    await expectStop('检测到登录弹层')
+    await v.locator('dialog').evaluate(el=>el.textContent='请完成安全验证')
+    await expectStop('检测到安全验证弹层')
+    await v.locator('dialog').evaluate(el=>el.close())
+    await p.locator('#start').evaluate(b=>b.click())
+    await p.waitForFunction(()=>document.querySelector('#source').innerText.includes('页面分段'))
+    await v.locator('video').evaluate(el=>el.dispatchEvent(new Event('encrypted')))
+    await p.getByRole('status').filter({hasText:'检测到加密媒体'}).waitFor({timeout:5000})
+    assert.equal(await p.innerText('article'),'')
+    console.log('scoped prompts, playback restrictions and encrypted event passed')
     for(const [key,pattern] of [[indexed?'corrupt':'opaque',indexed?/mfhd/:/初始化布局/],['refused',/403/],['redirect',/跨域|重定向/]]){
       mode=key
       await p.locator('#start').evaluate(b=>b.click())
@@ -183,10 +238,13 @@ try{
     await p.waitForSelector('article button:has-text("Original captions")',{timeout:5000})
     await v.evaluate(()=>history.pushState(null,'','/video/2'))
     await p.waitForSelector('article button',{state:'hidden'})
-    await v.evaluate(()=>document.body.append('会员专享'))
+    await v.locator('.trial-mask').evaluate(el=>{
+      el.style.display='block'
+      el.textContent='会员专享'
+    })
     await start()
     await wait()
-    assert.match(await status(),/访问限制/)
+    assert.match(await status(),/播放器显示会员观看限制/)
     console.log('fallback, seek, subtitles, navigation, redirect and gate passed')
   }
   assert.deepEqual(unexpected,[])

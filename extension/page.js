@@ -10,6 +10,62 @@ function current() {
   }).sort((a,b)=>Number(a.paused)-Number(b.paused)||b.clientWidth-a.clientWidth)[0]
 }
 
+const playerSelector='#bilibili-player,.bpx-player-container,xg-player,.xgplayer'
+const verifyModal='.geetest_panel,.geetest_box,.captcha-verify-container,#captcha_container'
+const loginModal='.bili-mini-login,.login-modal,.login-dialog,.login-panel-popover,.login-pannel-popover,[data-e2e="login-modal"]'
+const modalSelector=[verifyModal,loginModal,'.bili-mini-mask','dialog[open]','[role="dialog"]',
+  '[role="alertdialog"]','[aria-modal="true"]'].join(',')
+const playerLayer=['[role="alert"]','[role="status"]','[class*="mask"]','[class*="overlay"]',
+  '[class*="toast"]','[class*="prompt"]','[class*="dialog"]','[class*="tip"]','[class*="trial"]',
+  '[class*="preview"]','[class*="paywall"]','.bpx-player-ending-wrap','.bpx-player-error-wrap','xg-error'].join(',')
+const unrelated=['[class*="comment"]','[class*="danmu"]','[class*="danmaku"]','[class*="subtitle"]',
+  '[class*="recommend"]','[class*="video-desc"]','[class*="caption"]','#comment','#v_desc','bili-comments','xg-text-track'].join(',')
+const reasons={
+  drm:'播放信息标记为 DRM',encrypted:'检测到加密媒体',preview:'播放信息标记为试看',
+  paid:'播放信息标记为付费',charging:'播放信息标记为充电专属',
+  login:'检测到登录弹层',verify:'检测到安全验证弹层',trial:'播放器显示试看提示',
+  purchase:'播放器显示付费观看提示',member:'播放器显示会员观看限制',support:'播放器显示充电专属提示',
+  metadata:'无法核实当前播放信息',duration:'播放信息与播放器时长不符',
+  unavailable:'未取得当前音轨响应状态',refused:'当前音轨请求被拒绝（401 或 403）',
+  resource:'当前音轨响应状态异常（非 200 或 206）'
+}
+function visible(el){
+  if(!el.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})) return false
+  const r=el.getBoundingClientRect()
+  return r.width>0 && r.height>0 && r.right>0 && r.bottom>0 && r.left<innerWidth && r.top<innerHeight
+}
+function layerReason(layer,inPlayer){
+  if(layer.closest(unrelated) || !visible(layer)) return
+  if(layer.matches(verifyModal)) return 'verify'
+  if(layer.matches(loginModal)) return 'login'
+  // Inspect only visible prompt text, including labels split across spans.
+  const nodes=document.createTreeWalker(layer,NodeFilter.SHOW_TEXT)
+  let label=''
+  while(nodes.nextNode()){
+    const el=nodes.currentNode.parentElement
+    if(!el.closest(unrelated) && visible(el)) label+=nodes.currentNode.data.trim()
+  }
+  if(/验证码|安全验证|请完成验证|验证后继续|滑动验证|人机验证/.test(label)) return 'verify'
+  if(/登录后观看|登录观看|登录后继续|登录解锁|扫码登录|请先登录|请登录|密码登录|账号登录/.test(label)) return 'login'
+  if(!inPlayer) return
+  if(/试看/.test(label)) return 'trial'
+  if(/充电专属/.test(label)) return 'support'
+  if(/会员专享|大会员观看/.test(label)) return 'member'
+  if(/付费观看|付费解锁|购买本片|购买后观看/.test(label)) return 'purchase'
+}
+function restriction(v){
+  if(v.mediaKeys) return 'encrypted'
+  const player=v.closest(playerSelector)
+  for(const layer of document.querySelectorAll(modalSelector)){
+    const reason=layerReason(layer,player?.contains(layer))
+    if(reason) return reason
+  }
+  for(const layer of player?.querySelectorAll(playerLayer)??[]){
+    const reason=layerReason(layer,true)
+    if(reason) return reason
+  }
+}
+
 const button=document.createElement('button')
 button.textContent='转文字'
 button.style.cssText='position:fixed;right:22px;bottom:110px;background:#164b40;color:white;border:1px solid #acdace;padding:10px 18px;border-radius:24px;z-index:2147483646;cursor:pointer;font:600 14px sans-serif'
@@ -43,19 +99,25 @@ chrome.runtime.onConnect.addListener(async port=>{
   let indexState={}
   let audioUrl,total,pending=false,sequence=0
   const send=d=>{if(running) port.postMessage(d)}
-  const blocked=()=>v.mediaKeys || /试看|付费观看|付费解锁|会员专享|大会员观看|登录后观看|登录观看|登录后继续|登录解锁|扫码登录|验证码|安全验证|请完成验证|验证后继续|充电专属|购买本片|购买后观看/.test(document.body.innerText)
-  function deny(){
+  function deny(reason){
     held=false
-    send({error:'检测到访问限制、验证、试看或受保护媒体，已停止'})
+    send({error:(Object.hasOwn(reasons,reason)?reasons[reason]:reasons.metadata)+'，已停止'})
     stop()
   }
-  v.addEventListener('encrypted',deny)
+  function blocked(){
+    const reason=restriction(v)
+    if(!reason) return false
+    deny(reason)
+    return true
+  }
+  const encrypted=()=>deny('encrypted')
+  v.addEventListener('encrypted',encrypted)
   function stop(){
     running=false
     indexState=null
     controller.abort()
     audioUrl=null
-    v.removeEventListener('encrypted',deny)
+    v.removeEventListener('encrypted',encrypted)
     if(held && valid()){held=false;v.play().catch(()=>{})}
     stream?.getTracks().forEach(t=>t.stop())
     stream=null
@@ -75,7 +137,7 @@ chrome.runtime.onConnect.addListener(async port=>{
   const valid=()=>url===location.href && current()===v && v.currentSrc===src
   timer=setInterval(()=>{
     if(!valid()) return invalidate()
-    if(running && blocked()) return deny()
+    if(running && blocked()) return
     if(running && live) send({time:v.currentTime,paused:v.paused})
     if(running && live && overlay && !v.paused){
       const line=overlay()
@@ -85,7 +147,7 @@ chrome.runtime.onConnect.addListener(async port=>{
   },200)
   async function play(){
     if(!running || !valid()) return
-    if(blocked()) return deny()
+    if(blocked()) return
     held=false
     v.addEventListener('seeking',invalidate)
     v.addEventListener('ratechange',invalidate)
@@ -105,7 +167,7 @@ chrome.runtime.onConnect.addListener(async port=>{
     if(m.stop) stop()
     if(m.seek!=null && !running) v.currentTime=m.seek
     if(!running) return
-    if(blocked()) return deny()
+    if(blocked()) return
     if(m.range!=null){
       if(!audioUrl || pending || live || controller.signal.aborted ||
         Object.keys(m).length!==2 || m.sequence!==sequence+1 ||
@@ -119,7 +181,7 @@ chrome.runtime.onConnect.addListener(async port=>{
       }catch{reply={failure:'network'}}
       pending=false
       if(!running || !valid()) return invalidate()
-      if(blocked()) return deny()
+      if(blocked()) return
       if(reply.failure) controller.abort()
       else total=reply.size
       send({block:reply,sequence})
@@ -173,18 +235,21 @@ chrome.runtime.onConnect.addListener(async port=>{
     await hold()
     send({fallback:true,time:v.currentTime})
   }
-  if(blocked()) return deny()
+  if(blocked()) return
   if(!Number.isFinite(v.duration)||v.duration<=0) return send({error:'请等待普通视频加载完成'})
   const bili=location.hostname==='www.bilibili.com'
-  const info=bili?await chrome.runtime.sendMessage('playback').catch(()=>({blocked:true})):null
+  const info=bili?await chrome.runtime.sendMessage('playback').catch(()=>({blocked:'metadata'})):null
   if(!running || !valid()) return
-  if(blocked() || info?.blocked || (info && Math.abs(info.duration-v.duration)>1)) return deny()
+  if(blocked()) return
+  if(info?.blocked) return deny(info.blocked)
+  if(info && !Number.isFinite(info.duration)) return deny('metadata')
+  if(info && Math.abs(info.duration-v.duration)>1) return deny('duration')
   const track=[...v.textTracks].find(t=>t.mode==='showing' && ['subtitles','captions'].includes(t.kind) && t.cues?.length)
   if(track){
     send({captions:Array.from(track.cues,c=>({start:c.startTime,end:c.endTime,text:c.getCueAsHTML().textContent}))})
     stop()
   } else {
-    const player=v.closest('#bilibili-player,.bpx-player-container,xg-player,.xgplayer')
+    const player=v.closest(playerSelector)
     const line=()=>[...(player?.querySelectorAll('.bpx-player-subtitle-panel-text,.subtitle-item-text,xg-text-track') || [])]
       .filter(el=>el.getClientRects().length && getComputedStyle(el).visibility==='visible')
       .map(el=>el.innerText.trim()).filter(Boolean).join(' ')
@@ -196,7 +261,10 @@ chrome.runtime.onConnect.addListener(async port=>{
     } else {
       const candidate=Number.isFinite(info?.duration)?info.url:null
       if(biliReader.accepts(candidate)){
-        if(![200,206].includes(performance.getEntriesByName(candidate,'resource').at(-1)?.responseStatus)) return deny()
+        const status=performance.getEntriesByName(candidate,'resource').at(-1)?.responseStatus
+        if(!status) return deny('unavailable')
+        if([401,403].includes(status)) return deny('refused')
+        if(![200,206].includes(status)) return deny('resource')
         audioUrl=candidate
         indexState.pageDuration=info.duration
       }
