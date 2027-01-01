@@ -33,13 +33,25 @@ globalThis.biliReader=(()=>{
       while(index.parts[next+1]?.end<=base+block) next++
       last=index.parts[next].end-1
     }
-    const res=await fetch(url,{mode:'cors',credentials:'omit',redirect:'error',cache:'no-store',
-      headers:{Range:'bytes='+start+'-'+last},signal:AbortSignal.any([signal,AbortSignal.timeout(15000)])})
+    const timeout=AbortSignal.timeout(15000)
+    let res
+    try{
+      res=await fetch(url,{mode:'cors',credentials:'omit',redirect:'error',cache:'no-store',
+        headers:{Range:'bytes='+start+'-'+last},signal:AbortSignal.any([signal,timeout])})
+    }catch(error){
+      signal.throwIfAborted()
+      if(timeout.aborted || error?.name==='TimeoutError') return {failure:'timeout'}
+      if(navigator.onLine===false) return {failure:'offline'}
+      return {failure:'network'}
+    }
     const status=res.status
     const mime=res.headers.get('content-type')?.split(';')[0].trim().toLowerCase()
     const type=types.has(mime)||['text/html','text/plain','application/json'].includes(mime)?mime:null
     const fail=failure=>({failure,status,type})
-    if(status!==206 || res.type==='opaque' || res.type==='opaqueredirect') return fail('status')
+    if(res.type==='opaque' || res.type==='opaqueredirect') return fail('status')
+    if([408,502,503,504].includes(status) && res.url===url && !res.redirected &&
+      (!mime || types.has(type))) return fail('temporary')
+    if(status!==206) return fail('status')
     if(res.url!==url || res.redirected || !types.has(type)) return fail('source')
     const range=res.headers.get('content-range')
     let size=total,end=last+1
@@ -55,7 +67,12 @@ globalThis.biliReader=(()=>{
     const reader=res.body.getReader()
     let raw=''
     for(;;){
-      const {done,value}=await reader.read()
+      let packet
+      try{packet=await reader.read()}catch{
+        signal.throwIfAborted()
+        return fail(timeout.aborted?'timeout':'interrupted')
+      }
+      const {done,value}=packet
       if(done) break
       if(raw.length+value.length>end-start) return fail('length')
       for(let i=0;i<value.length;i+=8192) raw+=String.fromCharCode(...value.subarray(i,i+8192))

@@ -47,6 +47,12 @@ try{
       <div class="video-desc">充电专属 付费解锁</div>
       <dialog>请先登录</dialog>`})
     if(r.url()!==asset && r.url()!==unsupportedPath) return route.abort()
+    if(r.resourceType()==='fetch' && mode==='lateGate')
+      await v.evaluate(()=>window.__playinfo__.data.is_preview=1)
+    if(r.resourceType()==='fetch' && ['temporary','lateGate'].includes(mode))
+      return route.fulfill({status:503,contentType:'audio/mp4',headers:{'Access-Control-Allow-Origin':'*'},body:''})
+    if(r.resourceType()==='fetch' && mode==='unauthorized')
+      return route.fulfill({status:401,contentType:'text/html',headers:{'Access-Control-Allow-Origin':'*'},body:''})
     if(r.resourceType()==='fetch'&&mode==='refused')
       return route.fulfill({status:403,contentType:'text/html; charset=utf-8',body:'private-fixture'})
     if(r.resourceType()==='fetch'&&mode==='redirect')
@@ -168,17 +174,44 @@ try{
     await p.getByRole('status').filter({hasText:'检测到加密媒体'}).waitFor({timeout:5000})
     assert.equal(await p.innerText('article'),'')
     console.log('scoped prompts, playback restrictions and encrypted event passed')
-    for(const [key,pattern] of [[indexed?'corrupt':'opaque',indexed?/mfhd/:/初始化布局/],['refused',/403/],['redirect',/跨域|重定向/]]){
+    for(const [key,pattern] of [[indexed?'corrupt':'opaque',indexed?/mfhd/:/初始化布局/],['refused',/403/],['unauthorized',/401/],['redirect',/跨域|重定向/]]){
       mode=key
       await p.locator('#start').evaluate(b=>b.click())
       await p.waitForSelector('#diagnosis',{timeout:20000})
       assert.match(await p.innerText('#diagnosis'),pattern)
       assert.equal(await p.innerText('article'),'')
       assert.equal(await v.locator('video').evaluate(x=>x.currentTime),0)
+      assert.doesNotMatch(await p.innerText('#source'),/需要播放/)
     }
+    mode='lateGate'
+    await p.locator('#start').evaluate(b=>b.click())
+    await p.getByRole('status').filter({hasText:'播放信息标记为试看'}).waitFor({timeout:20000})
+    assert.equal(await v.locator('video').evaluate(el=>el.paused),true)
+    await v.evaluate(()=>delete window.__playinfo__.data.is_preview)
+    mode='temporary'
+    await p.locator('#start').evaluate(b=>b.click())
+    await p.waitForFunction(()=>document.querySelector('#source').innerText.includes('需要播放'))
+    assert.match(await p.innerText('#source'),/预计用时 00:00:\d\d/)
+    assert.match(await p.innerText('#diagnosis'),/媒体服务暂时不可用.*503.*改为边播边转/)
+    assert.equal(await p.innerText('article'),'')
+    if(indexed){
+      await p.locator('#cancel').evaluate(b=>b.click())
+      assert.equal(await p.innerText('[role=status]'),'已取消')
+    }else{
+      await p.waitForSelector('#cancel',{state:'hidden',timeout:30000})
+      assert.equal((await p.innerText('article')).match(/weather/gi)?.length,1)
+      await v.locator('video').evaluate(el=>new Promise(resolve=>{
+        el.pause()
+        el.addEventListener('seeked',()=>resolve(),{once:true})
+        el.currentTime=0
+      }))
+    }
+    console.log('temporary error fallback and denial checks passed')
     mode='normal'
     await p.locator('#start').evaluate(b=>b.click())
-    await p.waitForFunction(()=>document.querySelector('#source').innerText.includes('页面分段'))
+    await p.waitForFunction(()=>document.querySelector('#source').innerText.includes('页面分段') ||
+      document.querySelector('[role=status]').innerText.includes('已停止'))
+    assert.match(await p.innerText('#source'),/页面分段/,await p.innerText('[role=status]'))
     await v.evaluate(()=>history.pushState(null,'','/video/BV2mock/'))
     await p.waitForSelector('#cancel',{state:'hidden'})
     assert.equal(await p.innerText('article'),'')

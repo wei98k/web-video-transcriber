@@ -14,17 +14,20 @@ function playback(){
   if(!cid || !info || (state.bvid!==id && 'av'+state.aid!==id) ||
       (info.cid!=null && info.cid!==cid)) return null
   if(!Array.isArray(info.dash?.audio)) return null
+  let matched=false
   for(const track of info.dash.audio.slice(0,16)){
     const url=track.baseUrl || track.base_url
-    if(typeof url!=='string' || url.length>=8192 || !new URL(url).pathname.includes('/'+cid+'-')) continue
+    if(typeof url!=='string' || url.length>=8192) continue
     const entry=performance.getEntriesByName(url,'resource').at(-1)
+    if(entry && [401,403].includes(entry.responseStatus)) return {blocked:'refused'}
+    if(!new URL(url).pathname.includes('/'+cid+'-')) continue
+    matched=true
     if(!entry) continue
     if(!entry.responseStatus) return {blocked:'unavailable'}
-    if([401,403].includes(entry.responseStatus)) return {blocked:'refused'}
     if(![200,206].includes(entry.responseStatus)) return {blocked:'resource'}
     return {url,duration:info.timelength/1000}
   }
-  return null
+  return {missing:matched?'unused':'path',duration:info.timelength/1000}
 }
 chrome.runtime.onMessage.addListener((m,s,reply)=>{
   if(m!=='playback' || s.id!==chrome.runtime.id || !s.tab?.active || s.frameId!==0 ||

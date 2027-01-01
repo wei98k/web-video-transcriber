@@ -2,8 +2,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
+import { runInNewContext } from 'node:vm'
 import {clock,format,group,estimate} from './extension/core.js'
-import {allowed,protectedBox,decode,MediaStop,mediaDetails,preflightIssue} from './extension/media.js'
+import {allowed,protectedBox,decode,MediaStop,NetworkFallback,mediaDetails,preflightIssue} from './extension/media.js'
 test('preflight gives fixed reasons without disclosing untrusted addresses',()=>{
   for(const [url,reason] of [[null,/未取得/],['blob:https://secret.invalid/id',/blob/],
     ['https://secret.invalid/video/file?private=key',/域名/],
@@ -44,6 +45,58 @@ test('media refusals remain terminal and never echo the source',async t=>{
 })
 import './extension/signal.js'
 import './extension/bili.js'
+
+test('playback distinguishes mismatched CID paths, unused tracks and refusal without choosing a backup',()=>{
+  const source=readFileSync('extension/background.js','utf8')
+  const hook={addListener(){}}
+  const track={baseUrl:'https://mock.bilivideo.com/prefix123-1.m4s'}
+  let response=206
+  const context={URL,location:new URL('https://www.bilibili.com/video/BV1mock/'),
+    chrome:{action:{onClicked:hook},runtime:{onMessage:hook}},
+    performance:{getEntriesByName:()=>response===null?[]:[{responseStatus:response}]},
+    window:{__INITIAL_STATE__:{videoData:{bvid:'BV1mock',pages:[{cid:123}]}},
+      __playinfo__:{data:{timelength:5000,dash:{audio:[track]}}}}}
+  const playback=runInNewContext(source+'\nplayback',context)
+  assert.equal(playback().missing,'path')
+  response=403
+  assert.equal(playback().blocked,'refused')
+  track.baseUrl='https://mock.bilivideo.com/123-1.m4s'
+  response=null
+  assert.equal(playback().missing,'unused')
+  response=0
+  assert.equal(playback().blocked,'unavailable')
+  response=206
+  assert.equal(playback().url,track.baseUrl)
+})
+
+test('only identifiable transient faults allow live playback, never a retry or raw error',async t=>{
+  const fetch=t.mock.method(globalThis,'fetch')
+  const url='https://mock.bilivideo.com/123-1.m4s'
+  for(const [status,type,failure,live] of [
+    [0,'timeout','timeout',true],[0,'unknown','network',false],
+    [206,'audio/mp4','interrupted',true],[408,'audio/mp4','temporary',true],
+    [502,'audio/mp4','temporary',true],[503,'text/html','status',false],
+    [504,'audio/mp4','temporary',true],[401,'audio/mp4','status',false],[403,'audio/mp4','status',false]
+  ]){
+    fetch.mock.mockImplementation(async source=>{
+      if(!status) throw new DOMException('secret',type==='timeout'?'TimeoutError':'NetworkError')
+      return {url:source,status,type:'cors',headers:new Headers({'content-type':type,'content-range':'bytes 0-0/1'}),
+        body:{getReader:()=>({read:async()=>{throw TypeError('secret')}})}}
+    })
+    const controller=new AbortController()
+    const block=await biliReader.read(url,0,null,controller.signal)
+    assert.equal(block.failure,failure)
+    assert.doesNotMatch(JSON.stringify(block),/secret/)
+    let listener
+    const port={onMessage:{addListener(fn){listener=fn},removeListener(){}},
+      postMessage({sequence}){listener({sequence,block})}}
+    await assert.rejects(decode({platform:'bili',controller,port},url,()=>assert.fail()),
+      live?NetworkFallback:MediaStop)
+    await assert.rejects(decode({platform:'douyin',controller},'https://mock.douyinvod.com/video/test.mp4',()=>assert.fail()),
+      live?NetworkFallback:MediaStop)
+  }
+  assert.equal(fetch.mock.callCount(),18)
+})
 
 test('unavailable, malformed and mismatched ranges stop before reading media',async t=>{
   const url='https://mock.bilivideo.com/123-1.m4s'

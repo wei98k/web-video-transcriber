@@ -1,5 +1,5 @@
 import {clock,format,estimate} from './core.js'
-import {preflightIssue,decode,MediaStop,mediaDetails} from './media.js'
+import {preflightIssue,decode,MediaStop,NetworkFallback,mediaDetails} from './media.js'
 const $=s=>document.querySelector(s)
 const player=$('video'), status=$('[role=status]'), progress=$('progress')
 let job
@@ -71,12 +71,15 @@ function report(j,ratio){
   const eta=j.live?(1-ratio)*j.duration:(performance.now()-j.started)/1000*(1/ratio-1)
   status.textContent=(j.paused?'已暂停 · ':'')+Math.floor(progress.value*100)+'% · 预计剩余 '+estimate(eta)
 }
-function realtime(j,overlay=false){
-  j.live=true
-  j.fast=null
+function showEstimate(j,overlay=false){
   j.paused=true
   j.estimate=' · 需要播放，约等于视频时长 · 预计用时 '+estimate(j.rewind?j.duration:j.duration-j.position)
   $('#source').textContent=(overlay?'平台字幕 · 屏幕文字':'播放器音频 · tinyasr')+j.estimate
+}
+function realtime(j,overlay=false){
+  j.live=true
+  j.fast=null
+  showEstimate(j,overlay)
   status.textContent='正在准备边播边转…'
   j.port.postMessage({prepare:true,rewind:j.rewind})
 }
@@ -100,13 +103,19 @@ async function fast(j,w){
     if(!j.busy) return
     j.controller.abort()
     if(e instanceof MediaStop) return diagnose(j,e.message)
-    if(j.indexed) return diagnose(j,'索引音轨未完整解码，已停止')
+    if(j.indexed && !(e instanceof NetworkFallback)) return diagnose(j,'索引音轨未完整解码，已停止')
     if(/encrypt|drm|protect/i.test(e.message)) return diagnose(j,'检测到受保护媒体，已停止')
     const reason={range:'不支持分段读取',codec:'音轨或编码不支持',metadata:'媒体索引过大',
       'short read':'分段数据不完整',discontinuity:'音轨不连续或规格不支持',
       rate:'采样率发生变化',incomplete:'音轨末段不完整'}
-    diagnose(j,'快速模式 · '+(Object.hasOwn(reason,e.message)?reason[e.message]:'媒体读取或解码失败'),false)
+    const cause=e instanceof NetworkFallback?e.message:
+      Object.hasOwn(reason,e.message)?reason[e.message]:'媒体读取或解码失败'
+    diagnose(j,'快速模式 · '+cause+'，改为边播边转',false)
+    j.worker=null
     w.terminate()
+    j.ack=null
+    j.pending=0
+    j.diagnostic=null
     $('article').replaceChildren()
     j.rows=[]
     progress.value=0
@@ -122,7 +131,7 @@ function engine(j,audio) {
   }}
   w.onerror=failed
   w.onmessage=({data:d})=>{
-    if(job!==j || !j.busy) return
+    if(job!==j || !j.busy || j.worker!==w) return
     if(d.error) return failed()
     if(d.ready){
       j.started=performance.now()
@@ -226,7 +235,8 @@ function web(id){
     }
     if(d.prepare){
       j.platform=d.platform
-      const issue=preflightIssue(d.url,j.platform)
+      const issue=d.missing==='path'?'当前音轨路径与分段标识不匹配':
+        d.missing==='unused'?'未找到匹配音轨的播放器请求记录':preflightIssue(d.url,j.platform)
       if(issue){
         diagnose(j,'快速模式未发起请求 · '+issue,false)
         return realtime(j)
@@ -236,7 +246,13 @@ function web(id){
       $('#source').textContent=(j.platform==='bili'?'快速 · 页面分段读取':'快速 · 当前完整音轨')+' · tinyasr'
       engine(j)
     }
-    if(d.ready) engine(j)
+    if(d.ready){
+      if(Number.isFinite(d.position)){
+        j.position=d.position
+        showEstimate(j)
+      }
+      engine(j)
+    }
     if(d.manual) status.textContent='取声已就绪，请点击视频播放'
     if(d.time!=null) j.time=d.time
     if(d.paused!=null) j.paused=d.paused

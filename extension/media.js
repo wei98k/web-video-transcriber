@@ -24,6 +24,10 @@ export function preflightIssue(url,platform){
 export class MediaStop extends Error {
   constructor(reason){super('快速模式 · '+reason+'，已停止')}
 }
+export class NetworkFallback extends Error {}
+function temporary(status){
+  return [408,502,503,504].includes(status)
+}
 const knownTypes=new Set(['audio/mp4','video/mp4','application/mp4','application/octet-stream',
   'audio/webm','video/webm','audio/mpeg','audio/aac','audio/ogg','video/ogg','text/html',
   'application/json','text/plain','video/iso.segment','audio/iso.segment'])
@@ -93,6 +97,13 @@ function source(url,j){
       if(Number.isInteger(msg.status)&&msg.status>=100&&msg.status<=599) info.status=msg.status
       if(knownTypes.has(msg.type)) info.type=msg.type
       if(msg.failure){
+        if(msg.status==null || msg.status===206){
+          if(msg.failure==='timeout') throw new NetworkFallback('音轨读取超时')
+          if(msg.failure==='offline') throw new NetworkFallback('浏览器处于离线状态')
+          if(msg.failure==='interrupted' && msg.status===206) throw new NetworkFallback('音轨响应传输中断')
+        }
+        if(msg.failure==='temporary' && temporary(msg.status)) throw new NetworkFallback('媒体服务暂时不可用（HTTP '+msg.status+'）')
+        if([401,403].includes(msg.status)) throw new MediaStop('媒体请求被拒绝（HTTP '+msg.status+'）')
         const reasons={status:'页面请求未获有效分段响应',source:'媒体来源或类型不符',
           network:'页面读取失败（网络、跨域或重定向）',range:'返回的分段范围或总长度不符',
           unavailable:'未取得分段范围（服务器未提供或跨域不可见）',
@@ -135,15 +146,22 @@ function source(url,j){
       recent={offset:start,block:bytes}
       return recent
     }
-    const res=await fetch(url,{signal:AbortSignal.any([j.controller.signal,AbortSignal.timeout(15000)]),
+    const timeout=AbortSignal.timeout(15000)
+    const res=await fetch(url,{signal:AbortSignal.any([j.controller.signal,timeout]),
       headers:{Range:'bytes='+start+'-'+last},redirect:'error',credentials:'omit',
-      cache:'no-store',referrerPolicy:'no-referrer'}).catch(()=>{
+      cache:'no-store',referrerPolicy:'no-referrer'}).catch(error=>{
+        j.controller.signal.throwIfAborted()
+        if(timeout.aborted || error?.name==='TimeoutError') throw new NetworkFallback('音轨读取超时')
+        if(navigator.onLine===false) throw new NetworkFallback('浏览器处于离线状态')
         // Fetch does not distinguish a forbidden redirect from a network failure.
         throw new MediaStop('访问限制、网络错误或重定向，无法确认来源')
       })
     if(Number.isInteger(res.status) && res.status>=100 && res.status<=599) info.status=res.status
     const mime=res.headers.get('content-type')?.split(';',1)[0].trim().toLowerCase()
     if(knownTypes.has(mime)) info.type=mime
+    if(temporary(res.status) && res.url===url && !res.redirected && (!mime ||
+      (knownTypes.has(mime) && /^(audio\/|video\/|application\/(mp4|octet-stream)$)/.test(mime))))
+      throw new NetworkFallback('媒体服务暂时不可用（HTTP '+res.status+'）')
     if(res.status===200 && /^(audio|video)\//i.test(mime)) throw Error('range')
     if(res.status!==206) throw new MediaStop('媒体请求未获有效分段响应（HTTP '+(info.status??missing)+'）')
     if(res.url!==url || res.redirected) throw new MediaStop('媒体地址发生变化')
@@ -158,7 +176,10 @@ function source(url,j){
     const bytes=new Uint8Array(length),reader=res.body.getReader()
     let pos=0
     while(true){
-      const {value,done}=await reader.read()
+      const {value,done}=await reader.read().catch(()=>{
+        j.controller.signal.throwIfAborted()
+        throw new NetworkFallback(timeout.aborted?'音轨读取超时':'音轨响应传输中断')
+      })
       if(done) break
       bytes.set(value,pos)
       pos+=value.length

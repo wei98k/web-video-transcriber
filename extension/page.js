@@ -188,6 +188,14 @@ chrome.runtime.onConnect.addListener(async port=>{
       return
     }
     if(m.prepare){
+      // A gate can appear while fast mode is decoding. Recheck before playing.
+      if(audioUrl && bili){
+        const latest=await chrome.runtime.sendMessage('playback').catch(()=>null)
+        if(!running || !valid() || blocked()) return
+        if(latest?.blocked) return deny(latest.blocked)
+        if(latest?.url!==audioUrl || !Number.isFinite(latest.duration)) return deny('metadata')
+        if(Math.abs(latest.duration-v.duration)>1) return deny('duration')
+      }
       indexState=null
       controller.abort()
       audioUrl=null
@@ -195,7 +203,7 @@ chrome.runtime.onConnect.addListener(async port=>{
       await hold()
       if(!valid()||!running) return
       if(overlay) return play()
-      return send({ready:true})
+      return send({ready:true,position:v.currentTime})
     }
     if(m.tabReady) return play()
     if(m.listen){
@@ -268,7 +276,7 @@ chrome.runtime.onConnect.addListener(async port=>{
         audioUrl=candidate
         indexState.pageDuration=info.duration
       }
-      send({prepare:true,platform:'bili',url:candidate,duration:v.duration,position:v.currentTime})
+      send({prepare:true,platform:'bili',url:candidate,missing:info?.missing,duration:v.duration,position:v.currentTime})
     }
   }
 })
